@@ -1,0 +1,75 @@
+# 项目级 .gitignore 模板
+#
+# 复制到 airlens/.gitignore。
+# 根目录已有全局规则（/toolchains/、/state/、/downloads/、大体积后缀等），
+# 这里只写"这个项目特有"的东西。
+#
+# 提醒：gitignore 不支持行尾注释，说明必须单独成行。
+
+# ---------- 依赖 ----------
+node_modules/
+.pnpm-store/
+
+# ---------- 构建产物 ----------
+build/
+dist/
+out/
+.next/
+.open-next/
+.gradle/
+.kotlin/
+.dart_tool/
+.flutter-plugins-dependencies
+*.apk
+*.aab
+*.dex
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+venv/
+.venv/
+
+# ---------- 本机配置（含本机绝对路径，换机器会失效）----------
+local.properties
+.env
+.env.*
+.dev.vars
+*.local.json
+
+# ---------- 工具在工作区内留下的缓存（受限环境所致）----------
+.npmcache/
+.piptmp/
+.wrangler/
+
+# ---------- 编辑器与系统 ----------
+.idea/
+*.iml
+.vs/
+Thumbs.db
+desktop.ini
+
+# ---------- 密钥：除 debug.keystore 外一律不入库 ----------
+# 注意：RailMap / LifeInADay 的 keystore/debug.keystore 是构建必需品，
+# 已被 app/build.gradle.kts 直接引用，故意保留入库。
+*.jks
+*.p12
+*.pfx
+*.pem
+release.keystore
+
+# ---------- 本项目特有 ----------
+# 研究包解压产物。国标转录已提炼进 docs/AQI-STANDARD.md，
+# APK 与反编译全量产物（106 MB）不应进入本仓库。
+research-extract/
+air-research-full/
+02-apk/
+03-decompiled/
+
+# 浏览器验证的临时产物（截图是刻意入库的，见 docs/）
+scratch-*.png
+scratch-*.json
+.wrangler-state/

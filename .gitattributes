@@ -1,0 +1,24 @@
+# 行尾策略：全仓库不做任何行尾转换（* -text）。
+#
+# 原因：这个仓库混合了大量 Windows 脚本（.ps1/.bat/.cmd）、被 Gradle/Flutter 生成的
+# 配置文件，以及二进制数据。启用 text=auto 后，索引里存 LF、工作区按平台检出，会让
+# 已经在工作区里的 CRLF 文件在提交后立刻显示为「已修改」，也可能改动脚本字节。
+# 这里选择「原样存储字节」，保证 clone 出来的内容和现在磁盘上的完全一致。
+* -text
+
+# 明确标记为二进制：避免 git 尝试做文本 diff / 合并
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.webp  binary
+*.ico   binary
+*.pdf   binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.otf   binary
+*.jar   binary
+*.bin   binary
+*.pfb   binary
+*.tdat  binary

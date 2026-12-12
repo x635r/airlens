@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="AirLens">
+  <rect width="32" height="32" rx="7" fill="#16161A"/>
+  <circle cx="16" cy="16" r="9.5" fill="none" stroke="#FAFAF7" stroke-width="1.6"/>
+  <circle cx="16" cy="16" r="4" fill="none" stroke="#FAFAF7" stroke-width="1.6" opacity=".6"/>
+  <path d="M16 6.5v19M6.5 16h19" stroke="#FAFAF7" stroke-width="1.2" opacity=".35"/>
+  <circle cx="21.5" cy="10.5" r="2.6" fill="#00E400"/>
+</svg>
