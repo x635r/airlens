@@ -163,6 +163,14 @@ ok("美国标准标注来源", /美国 AQI/.test(usView.tag), usView.tag);
 
 const euView = await clickStd("eu");
 ok("欧洲标准标注来源", /欧洲 EAQI/.test(euView.tag), euView.tag);
+/* EAQI 是 0–100 六段，色带刻度必须换成 0/20/40/60/80/100/120。
+   套用中国的 0/50/.../500 会让整个配色错位。 */
+const euAxis = await page.evaluate(() => ({
+  ticks: [...document.querySelectorAll(".scalelab span")].map((s) => s.textContent),
+  segs: document.querySelectorAll(".scalebar div:not(.scalepin)").length
+}));
+eq("欧洲标准色带刻度为 0–120", euAxis.ticks, ["0", "20", "40", "60", "80", "100", "120"]);
+eq("欧洲标准色带分 6 段", euAxis.segs, 6);
 
 const rawView = await clickStd("raw");
 ok("原始浓度模式显示 μg/m³", /μg\/m³/.test(rawView.tag), rawView.tag);

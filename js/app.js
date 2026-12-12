@@ -206,15 +206,16 @@
 
   function pick(n) {
     var std = state.std;
-    if (std === "us") return { kind: "us", value: n.us, label: "美国 AQI", note: "源直接给出（US EPA）", level: E.levelOf(n.us) };
-    if (std === "eu") return { kind: "eu", value: n.eu, label: "欧洲 EAQI", note: "源直接给出（EAQI）", level: E.levelOf(n.eu) };
+    var A = E.ACTION_LEVELS[std] || E.ACTION_LEVELS.cn;
+    if (std === "us") return { kind: "us", value: n.us, label: "美国 AQI", note: "源直接给出（US EPA）", level: A.of(n.us), axis: A };
+    if (std === "eu") return { kind: "eu", value: n.eu, label: "欧洲 EAQI", note: "源直接给出（EAQI，0–100）", level: A.of(n.eu), axis: A };
     if (std === "raw") {
       /* 原始浓度模式下没有「AQI 等级」，用 PM₂.₅ 的 IAQI 决定配色只是视觉锚点，
          必须在标签上说明，否则用户会把色块当成浓度等级。 */
       var pm = E.iaqi(n.raw.pm25, E.HJ.pm25);
-      return { kind: "raw", value: n.raw.pm25, label: "PM₂.₅ 浓度", unit: "μg/m³", level: E.levelOf(pm), anchor: pm };
+      return { kind: "raw", value: n.raw.pm25, label: "PM₂.₅ 浓度", unit: "μg/m³", level: A.of(pm), anchor: pm, axis: A };
     }
-    return { kind: "cn", value: n.cn.aqi, label: "中国 AQI", note: "HJ 633—2026 · 本站计算", level: E.levelOf(n.cn.aqi) };
+    return { kind: "cn", value: n.cn.aqi, label: "中国 AQI", note: "HJ 633—2026 · 本站计算", level: A.of(n.cn.aqi), axis: A };
   }
 
   /* 一致度标签：只有拿到地面站才有「双源」，否则如实说单源。
@@ -281,12 +282,14 @@
         "</div>" +
         '<div class="scale">' +
           '<div class="scalebar">' +
-            E.LEVELS.map(function (l) { return '<div style="--c:' + l.color + '"></div>'; }).join("") +
+            v.axis.levels.map(function (l) { return '<div style="--c:' + l.color + '"></div>'; }).join("") +
             '<div class="scalepin" id="pin" data-pos="' +
-              E.scalePos(v.kind === "raw" ? v.anchor : v.value).toFixed(2) + '"><span id="pinval">' +
+              v.axis.pos(v.kind === "raw" ? v.anchor : v.value).toFixed(2) + '"><span id="pinval">' +
               (v.value == null ? "—" : (v.kind === "raw" ? fmt(v.value, 1) : v.value)) + "</span></div>" +
           "</div>" +
-          '<div class="scalelab"><span>0</span><span>50</span><span>100</span><span>150</span><span>200</span><span>300</span><span>500</span></div>' +
+          '<div class="scalelab">' +
+            v.axis.ticks.map(function (t) { return "<span>" + t + "</span>"; }).join("") +
+          "</div>" +
         "</div>" +
       "</div>";
   }

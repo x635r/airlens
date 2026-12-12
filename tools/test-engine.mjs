@@ -138,6 +138,23 @@ eq("levelOf 151 → 中度污染", E.levelOf(151).name, "中度污染");
 eq("levelOf 301 → 严重污染", E.levelOf(301).name, "严重污染");
 eq("levelOf null 不崩溃", E.levelOf(null).name, "优");
 
+/* 欧洲 EAQI 是 0–100 分六段，每段 20 —— 不能套用中国 0–500 的分段。
+   原站正是套用了中国分段，导致 EAQI 61 显示成「良」。 */
+eq("eaLevelOf 20 → 优", E.euLevelOf(20).name, "优");
+eq("eaLevelOf 21 → 良", E.euLevelOf(21).name, "良");
+eq("eaLevelOf 41 → 轻度污染（0–20/20–40/40–60/…）", E.euLevelOf(41).name, "轻度污染");
+eq("eaLevelOf 61 → 中度污染（中国分段会误判为良）", E.euLevelOf(61).name, "中度污染");
+eq("eaLevelOf 100 → 重度污染", E.euLevelOf(100).name, "重度污染");
+eq("eaLevelOf 101 → 严重污染", E.euLevelOf(101).name, "严重污染");
+eq("eaLevelOf 61 与 levelOf 61 结果不同（证明两套表真的分开）",
+  E.euLevelOf(61).name !== E.levelOf(61).name, true);
+eq("euScalePos 120 → 100", E.euScalePos(120), 100);
+eq("euScalePos 60 → 50", E.euScalePos(60), 50);
+ok("ACTION_LEVELS 四套标准都有配置",
+  ["cn", "us", "eu", "raw"].every((k) => E.ACTION_LEVELS[k] && E.ACTION_LEVELS[k].ticks.length >= 6));
+eq("EU 色带 7 个刻度（0 到 120）", E.ACTION_LEVELS.eu.ticks, [0, 20, 40, 60, 80, 100, 120]);
+eq("CN 色带 7 个刻度（0 到 500）", E.ACTION_LEVELS.cn.ticks, [0, 50, 100, 150, 200, 300, 500]);
+
 /* ----------------------------------------------------------- 访问层 URL 构造
    这些断言的作用是防止以后有人悄悄加一个第三方域，破坏「无统计、无 CDN」的承诺。 */
 {

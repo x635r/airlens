@@ -38,6 +38,20 @@
     { max: Infinity, name: "严重污染", color: "#7E0023", ink: "#4A0015" }
   ];
 
+  /* 美国 EPA 的 AQI 分段与中国国标完全一致（0/50/100/150/200/300），
+     所以共用 LEVELS；但**欧洲 EAQI 不是**：它是 0–100 分六段、每段 20，
+     超过 100 为最高档。直接套中国色段会把 EAQI 61 显示成「优」，
+     必须单独一套。
+     中文名沿用同一套等级措辞以便扫读，数值边界用 EAQI 自己的。 */
+  var EU_LEVELS = [
+    { max: 20, name: "优", color: "#00E400", ink: "#0B5C0B" },
+    { max: 40, name: "良", color: "#FFFF00", ink: "#6B5D00" },
+    { max: 60, name: "轻度污染", color: "#FF7E00", ink: "#7A3B00" },
+    { max: 80, name: "中度污染", color: "#FF0000", ink: "#7A0000" },
+    { max: 100, name: "重度污染", color: "#8F3F97", ink: "#4A1F4F" },
+    { max: Infinity, name: "严重污染", color: "#7E0023", ink: "#4A0015" }
+  ];
+
   var HEALTH_TEXT = {
     "优": "空气质量令人满意，基本无空气污染，各类人群可正常活动。",
     "良": "空气质量可接受，但某些污染物可能对极少数异常敏感人群健康有较弱影响。",
@@ -51,6 +65,12 @@
     if (v == null || isNaN(v)) return LEVELS[0];
     for (var i = 0; i < LEVELS.length; i++) if (v <= LEVELS[i].max) return LEVELS[i];
     return LEVELS[LEVELS.length - 1];
+  }
+
+  function euLevelOf(v) {
+    if (v == null || isNaN(v)) return EU_LEVELS[0];
+    for (var i = 0; i < EU_LEVELS.length; i++) if (v <= EU_LEVELS[i].max) return EU_LEVELS[i];
+    return EU_LEVELS[EU_LEVELS.length - 1];
   }
 
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
@@ -127,6 +147,16 @@
 
   function scalePos(v) { return segPos(v, [50, 100, 150, 200, 300, 500]); }
 
+  /* 欧洲 EAQI 的色带：六段各 20，刻度到 120（>100 已是最高档，留 20 给指针余量）。 */
+  function euScalePos(v) { return segPos(v, [20, 40, 60, 80, 100, 120]); }
+
+  var ACTION_LEVELS = {
+    cn: { levels: LEVELS, ticks: [0, 50, 100, 150, 200, 300, 500], pos: scalePos, of: levelOf },
+    us: { levels: LEVELS, ticks: [0, 50, 100, 150, 200, 300, 500], pos: scalePos, of: levelOf },
+    eu: { levels: EU_LEVELS, ticks: [0, 20, 40, 60, 80, 100, 120], pos: euScalePos, of: euLevelOf },
+    raw: { levels: LEVELS, ticks: [0, 50, 100, 150, 200, 300, 500], pos: scalePos, of: levelOf }
+  };
+
   /* ------------------------------------------------------- 地面站浓度反推
      WAQI 给的是 US EPA 分指数（AQI），不是浓度。要跟 CAMS 模型浓度比，
      必须按 EPA 分段表逆推。这是**近似**：AQI 已被取整，逆推有 ±0.5 档误差；
@@ -158,9 +188,11 @@
   }
 
   var api = {
-    HJ: HJ, LEVELS: LEVELS, POL_ORDER: POL_ORDER, HEALTH_TEXT: HEALTH_TEXT,
-    levelOf: levelOf, clamp: clamp, iaqi: iaqi, calcCN: calcCN, toRaw: toRaw,
-    segPos: segPos, scalePos: scalePos, epaInv: epaInv, stationRaw: stationRaw
+    HJ: HJ, LEVELS: LEVELS, EU_LEVELS: EU_LEVELS, POL_ORDER: POL_ORDER, HEALTH_TEXT: HEALTH_TEXT,
+    ACTION_LEVELS: ACTION_LEVELS,
+    levelOf: levelOf, euLevelOf: euLevelOf, clamp: clamp, iaqi: iaqi, calcCN: calcCN, toRaw: toRaw,
+    segPos: segPos, scalePos: scalePos, euScalePos: euScalePos,
+    epaInv: epaInv, stationRaw: stationRaw
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;
