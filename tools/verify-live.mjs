@@ -71,6 +71,31 @@ ok("图表无 NaN", r.chartOk);
 ok("方法与局限章节存在", r.hasAbout && r.aboutMentions);
 ok("无横向溢出", r.overflowX === 0, String(r.overflowX));
 
+/* 色带指针必须「真的看得见」—— 这是本地二轮审计发现的 P0，
+   线上同样要验，因为 CSS 如果在部署时被压缩/改写，特异性问题可能复现。 */
+const pinVis = await page.evaluate(() => {
+  const pin = document.querySelector("#pin");
+  const lab = pin && pin.querySelector("span");
+  if (!pin || !lab) return null;
+  const ps = getComputedStyle(pin);
+  const pr = pin.getBoundingClientRect(), lr = lab.getBoundingClientRect();
+  const ticks = document.querySelector(".scalelab");
+  const tb = ticks ? ticks.getBoundingClientRect() : null;
+  return {
+    bg: ps.backgroundColor,
+    w: Math.round(pr.width), h: Math.round(pr.height),
+    lab: lab.textContent.trim(),
+    labOk: lr.width > 0 && lr.height > 0,
+    gap: tb ? Math.round(tb.top - lr.bottom) : null,
+    segs: document.querySelectorAll(".scalebar > i").length
+  };
+});
+ok("线上指针有可见背景", pinVis && pinVis.bg !== "rgba(0, 0, 0, 0)", JSON.stringify(pinVis));
+ok("线上指针有尺寸", pinVis && pinVis.w >= 2 && pinVis.h >= 10, JSON.stringify(pinVis));
+ok("线上数字气泡可见", pinVis && pinVis.labOk && /^\d+$/.test(pinVis.lab), JSON.stringify(pinVis));
+ok("线上气泡不与刻度重叠", pinVis && pinVis.gap != null && pinVis.gap >= 0, JSON.stringify(pinVis));
+ok("线上色带 6 段", pinVis && pinVis.segs === 6, JSON.stringify(pinVis));
+
 /* CSP 关键项：这三条如果被拦，说明 connect-src 写错了一个字 */
 ok("无 CSP 违规", cspViolations.length === 0, cspViolations.join(" | "));
 ok("无页面 JS 异常", pageErrors.length === 0, pageErrors.join(" | "));
