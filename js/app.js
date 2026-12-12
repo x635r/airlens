@@ -113,7 +113,7 @@
     lat: 39.906214, lon: 116.3977, city: "北京", admin: "中国",
     tzOff: 8 * 3600, tz: "Asia/Shanghai",
     std: "cn",
-    data: null, wx: null, waqi: null, waqiReason: null,
+    data: null, wx: null, waqi: null, waqiReason: null, waqiIsDemo: false,
     err: null, wxErr: null,
     loading: false,
     token: lsGet(LS.token) || "",
@@ -458,7 +458,8 @@
           '<div class="legend">' +
             '<span><i style="border-color:#16161A"></i>过去 24h · CAMS 回溯</span>' +
             '<span><i style="border-color:#6E6E78;border-top-style:dashed"></i>未来 5 天预报</span>' +
-            '<span><i style="border-color:#FF7E00;border-top-style:dotted"></i>IAQI 100 对应浓度</span>' +          "</div>" +
+            '<span><i style="border-color:#FF7E00;border-top-style:dotted"></i>IAQI 100 对应浓度</span>' +
+          "</div>" +
         "</div>" +
       "</section>";
   }
@@ -477,7 +478,8 @@
     "</div>");
 
     rows.push('<div class="discrow">' +
-      '<div class="name"><span class="dot" style="background:#0B7A3B"></span>WAQI 地面站</div>' +
+      '<div class="name"><span class="dot" style="background:#0B7A3B"></span>WAQI 地面站' +
+        (state.waqiIsDemo ? '<i class="demo-tag">演示</i>' : "") + '</div>' +
       (st
         ? '<div><div class="v">' + fmt(st.pm25) + '</div><div class="s">μg/m³ · 由分指数逆推</div></div>' +
           '<div><div class="v t">地面实测</div><div class="s">' + esc(st.station || "最近站") + "</div></div>" +
@@ -505,7 +507,40 @@
           rows.join("") +
         "</div>" +
         '<div class="warnwrap">' + warnHTML(n, st, dev) + "</div>" +
+        extraSignalsHTML(n) +
       "</section>";
+  }
+
+  /* 两个不属于「浓度」但能解释污染的独立信号。
+     它们不参与 AQI 计算，只回答「这些颗粒物是从哪来的」。 */
+  function extraSignalsHTML(n) {
+    var c = state.data && state.data.current;
+    if (!c) return "";
+    var dust = c.dust, aod = c.aerosol_optical_depth;
+    if (dust == null && aod == null) return "";
+
+    var items = [];
+    if (dust != null) items.push({
+      k: "沙尘",
+      v: fmt(dust, 1) + " μg/m³",
+      d: dust >= 50 ? "沙尘占比高，污染可能来自远程传输而非本地排放"
+        : dust >= 20 ? "有沙尘贡献，但不占主导"
+        : "沙尘贡献很小，颗粒物主要来自本地与区域排放"
+    });
+    if (aod != null) items.push({
+      k: "气溶胶光学厚度",
+      v: fmt(aod, 2),
+      d: aod >= 1 ? "整层大气浑浊（可能含高空烟尘/沙尘层）"
+        : aod >= 0.4 ? "中等浑浊"
+        : "大气较通透"
+    });
+
+    return '<div class="signals">' +
+      '<div class="signals-h">独立信号 · 帮助判断污染来源（不参与 AQI 计算）</div>' +
+      items.map(function (x) {
+        return '<div class="sigitem"><span>' + x.k + "</span><b>" + x.v + "</b><em>" + x.d + "</em></div>";
+      }).join("") +
+      "</div>";
   }
 
   function warnHTML(n, st, dev) {
@@ -643,7 +678,7 @@
      对用户来说是四件完全不同的事。原实现一律显示「无此站」，会让人以为
      自己填对了 token 只是碰巧没覆盖。 */
   function waqiStatusText() {
-    if (state.waqi) return "在线";
+    if (state.waqi) return state.waqiIsDemo ? "在线 · 演示" : "在线";
     switch (state.waqiReason) {
       case "no-token": return "未配置";
       case "bad-token": return "token 无效";
@@ -940,6 +975,7 @@
         if (mySeq !== state.seq) return;
         state.waqi = r ? r.data : null;
         state.waqiReason = r ? r.reason : null;
+        state.waqiIsDemo = !!(r && r.isDemo);
       })
     ];
 
@@ -981,7 +1017,7 @@
     /* 清掉上一城市的数据，否则在新请求返回前，页面会拿旧数据配新城市名
        （原站正是这样：切城市瞬间显示「成都 + 北京的数据」）。
        同时清掉 tzOff，避免新城市用旧城市的时区渲染。 */
-    state.data = null; state.wx = null; state.waqi = null; state.waqiReason = null;
+    state.data = null; state.wx = null; state.waqi = null; state.waqiReason = null; state.waqiIsDemo = false;
     state.err = null; state.wxErr = null;
     state.tzOff = 0; state.tz = "";
     try { history.replaceState(null, "", "?lat=" + lat.toFixed(4) + "&lon=" + lon.toFixed(4) +

@@ -25,6 +25,11 @@
   var RGEOC_HOST = "https://nominatim.openstreetmap.org";
 
   var AQ_FIELDS = "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,us_aqi,european_aqi";
+  /* 额外两个字段是**独立信号**，不是同源重复：
+       dust                  沙尘浓度 → 区分「本地排放」与「沙尘传输」
+       aerosol_optical_depth 气溶胶光学厚度 → 整层大气浑浊度，与地面浓度不必然同向
+     ammonia 与花粉在中国区实测全为 null（只覆盖 CAMS Europe），故不请求。 */
+  var AQ_EXTRA = "dust,aerosol_optical_depth";
   var WX_FIELDS = "temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation,uv_index";
 
   /* 统一超时 + 错误语义。fetch 的 AbortError 要转成人话。 */
@@ -43,7 +48,7 @@
 
   function aqUrl(lat, lon) {
     return AQ_HOST + "/v1/air-quality?latitude=" + lat + "&longitude=" + lon +
-      "&current=" + AQ_FIELDS + "&hourly=" + AQ_FIELDS +
+      "&current=" + AQ_FIELDS + "," + AQ_EXTRA + "&hourly=" + AQ_FIELDS +
       "&past_days=1&forecast_days=5&timezone=auto&timeformat=unixtime";
   }
 
@@ -97,12 +102,34 @@
        - 该坐标附近无站      → status:"ok" 但 data 为空
      返回 { data, reason }，让界面能说清到底哪一步出了问题。
      reason: "no-token" | "http" | "no-station" | "bad-token" | null（成功） */
+  /* WAQI 的 demo token 是官方公开的演示凭据，不是我们的密钥。
+     实测（2026-12-12）：它对**所有坐标**都返回 idx=1437 的上海站 ——
+     北京、成都、深圳请求都拿到上海的数据。所以它只能用于上海。
+
+     策略：
+       - 用户填了 token  → 用他的（覆盖全部城市，真正多源）
+       - 没填但坐标在上海附近 → 用 demo，让上海用户能立刻看到实测对照
+       - 其他城市没 token   → 不发请求，避免把上海数据当成当地数据（那是造假）
+     demo 命中时返回 isDemo，界面必须标注「演示 token · 仅上海站」。 */
+  var WAQI_DEMO = "demo";
+  var WAQI_DEMO_BOX = { lat: 31.22, lon: 121.46, radiusDeg: 0.6 };  /* 约 ±65 km */
+
+  function inDemoBox(lat, lon) {
+    return Math.abs(lat - WAQI_DEMO_BOX.lat) <= WAQI_DEMO_BOX.radiusDeg &&
+           Math.abs(lon - WAQI_DEMO_BOX.lon) <= WAQI_DEMO_BOX.radiusDeg;
+  }
+
   function fetchWaqi(lat, lon, token) {
-    if (!token) return Promise.resolve({ data: null, reason: "no-token" });
-    return getJSON(waqiUrl(lat, lon, token), 10000).then(function (d) {
+    var useDemo = false, tk = token;
+    if (!tk) {
+      if (!inDemoBox(lat, lon)) return Promise.resolve({ data: null, reason: "no-token" });
+      tk = WAQI_DEMO;
+      useDemo = true;
+    }
+    return getJSON(waqiUrl(lat, lon, tk), 10000).then(function (d) {
       if (!d) return { data: null, reason: "no-station" };
       if (d.status === "ok" && d.data && typeof d.data === "object") {
-        return { data: d.data, reason: null };
+        return { data: d.data, reason: null, isDemo: useDemo };
       }
       /* WAQI 对无效 token 返回 "error" + 说明文字 */
       var msg = String((d && d.data) || "").toLowerCase();
@@ -273,6 +300,7 @@
     fetchAir: fetchAir, fetchWeather: fetchWeather, fetchWaqi: fetchWaqi, searchPlaces: searchPlaces,
     fetchAirMany: fetchAirMany, rankPlaces: rankPlaces,
     geoByIp: geoByIp, geoByBrowser: geoByBrowser, reverseGeocode: reverseGeocode,
+    inDemoBox: inDemoBox,
     resolveCityName: resolveCityName,
     HOSTS: { AQ: AQ_HOST, WX: WX_HOST, GEO: GEO_HOST, WAQI: WAQI_HOST, IP: IP_HOST, RGEOC: RGEOC_HOST }
   };

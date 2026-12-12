@@ -609,6 +609,49 @@ ok("移动端图表宽度适配", mobile.chartW > 200 && mobile.chartW < 400, St
   }
 }
 
+/* WAQI demo token 的地理围栏：只能在上海附近使用 ------------------------- */
+{
+  /* 上海：应自动接入并标注「演示」 */
+  const cSh = await browser.newContext({ viewport: { width: 1440, height: 1200 }, locale: "zh-CN" });
+  const pSh = await cSh.newPage();
+  await pSh.goto(BASE + "?lat=31.2222&lon=121.4581&city=Shanghai", { waitUntil: "domcontentloaded" });
+  await pSh.waitForSelector(".hero .num", { timeout: 40000 });
+  await pSh.waitForTimeout(3500);
+  const sh = await pSh.evaluate(() => ({
+    demo: !!document.querySelector(".demo-tag"),
+    src: document.querySelector("#srcpan").textContent,
+    disc: document.querySelector(".disc").textContent.replace(/\s+/g, " "),
+    trust: (document.querySelector(".trust") || {}).textContent.trim(),
+    signals: document.querySelector(".signals") ? document.querySelector(".signals").textContent : ""
+  }));
+  ok("上海自动接入 WAQI 并标注「演示」", sh.demo, sh.src.slice(0, 120));
+  ok("上海显示了地面站实测浓度", /地面实测/.test(sh.disc) && /由分指数逆推/.test(sh.disc), sh.disc.slice(0, 160));
+  ok("上海的一致度标签不再说「单源」", !/单源/.test(sh.trust), sh.trust);
+  ok("展示了沙尘/气溶胶光学厚度等独立信号", /沙尘/.test(sh.signals) && /气溶胶光学厚度/.test(sh.signals), sh.signals.slice(0, 160));
+  await cSh.close();
+
+  /* 洛杉矶：绝不能用上海的数据冒充当地数据 */
+  const cLa = await browser.newContext({ viewport: { width: 1440, height: 1200 }, locale: "zh-CN" });
+  let waqiHits = 0;
+  await cLa.route("**/api.waqi.info/**", (r) => {
+    waqiHits++;
+    r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "ok", data: { idx: 1437, iaqi: { pm25: { v: 65 } }, city: { name: "Shanghai" }, time: { s: "x" } } }) });
+  });
+  const pLa = await cLa.newPage();
+  await pLa.goto(BASE + "?lat=34.0522&lon=-118.2437&city=Los%20Angeles", { waitUntil: "domcontentloaded" });
+  await pLa.waitForSelector(".hero .num", { timeout: 40000 });
+  await pLa.waitForTimeout(2500);
+  const la = await pLa.evaluate(() => ({
+    src: document.querySelector("#srcpan").textContent,
+    hasDemo: !!document.querySelector(".demo-tag"),
+    trust: (document.querySelector(".trust") || {}).textContent.trim()
+  }));
+  eq("非上海城市不发 WAQI 请求（不冒用上海站数据）", waqiHits, 0);
+  ok("非上海城市不显示演示标记", !la.hasDemo);
+  ok("非上海城市如实显示单源", /单源/.test(la.trust), la.trust);
+  await cLa.close();
+}
+
 /* 截图 ----------------------------------------------------------------- */
 if (WANT_SHOTS) {
   await page.setViewportSize({ width: 1440, height: 1100 });

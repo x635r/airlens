@@ -15,8 +15,8 @@ MVP 完成并已上线：https://airlens-3kv.pages.dev
 | 命令 | 结果 |
 | --- | --- |
 | `node tools/check.mjs` | 47 项通过（外链白名单含定位服务、DOM 契约、色带结构） |
-| `node tools/test-engine.mjs` | 104 项通过（表值、手算、浮点、全 null、WAQI -1、搜索排序折叠） |
-| `node tools/verify-browser.mjs` | 81 项通过（真实取数、DST、无数据、WAQI 四失败、指针可见、定位三路径、搜索折叠） |
+| `node tools/test-engine.mjs` | 113 项通过（表值、浮点、全 null、WAQI -1 与地理围栏、搜索排序） |
+| `node tools/verify-browser.mjs` | 88 项通过（含 WAQI 演示围栏：上海接入、非上海零请求） |
 | `powershell -File tools/build.ps1` | 静态检查 + 单测全绿 |
 | `python -I tools/deploy.py --dry-run` | 6 个文件待传 |
 | `node tools/verify-live.mjs` | 14 项通过（线上 CSP 下真实取数 + 城市搜索） |
@@ -32,8 +32,8 @@ MVP 完成并已上线：https://airlens-3kv.pages.dev
    它把 `_headers` 当普通静态文件上传，返回 200 但不生效（已实测）。
    现在生效的那次是用 `npx wrangler pages deploy dist --project-name=airlens` 推的。
    要么把 `deploy.py` 改成也走 wrangler，要么把这条写进脚本注释并在 README 里明确。
-2. **填 WAQI token 后回归「双源对照」路径** —— 目前所有验证都是单源场景，
-   `trustInfo` 的 hi/mid/lo 三个分支没有被真实数据覆盖。
+2. **真实 WAQI token 下的双源回归** —— 上海已用演示 token 覆盖了「显著偏离」分支，
+   但 hi（≤20%）/ mid（20–40%）两个分支仍只有模拟数据覆盖。
 3. 考虑加多城对照（`api.js` 的 `fetchAirMany()` 已实现，UI 未接）。
 4. 可选：把离线快照扩成多城市静态样本，让「模型 vs 实测」在非北京城市也有对照。
 
