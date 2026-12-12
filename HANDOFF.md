@@ -14,9 +14,9 @@ MVP 完成并已上线：https://airlens-3kv.pages.dev
 
 | 命令 | 结果 |
 | --- | --- |
-| `node tools/check.mjs` | 43 项通过（外链白名单、DOM 契约、产物纯净性、色带结构） |
-| `node tools/test-engine.mjs` | 92 项通过（表值边界、手算、浮点精度、全 null、WAQI -1） |
-| `node tools/verify-browser.mjs` | 64 项通过（真实取数、DST 时区、无数据、WAQI 四种失败、指针可见性） |
+| `node tools/check.mjs` | 47 项通过（外链白名单含定位服务、DOM 契约、色带结构） |
+| `node tools/test-engine.mjs` | 104 项通过（表值、手算、浮点、全 null、WAQI -1、搜索排序折叠） |
+| `node tools/verify-browser.mjs` | 81 项通过（真实取数、DST、无数据、WAQI 四失败、指针可见、定位三路径、搜索折叠） |
 | `powershell -File tools/build.ps1` | 静态检查 + 单测全绿 |
 | `python -I tools/deploy.py --dry-run` | 6 个文件待传 |
 | `node tools/verify-live.mjs` | 14 项通过（线上 CSP 下真实取数 + 城市搜索） |

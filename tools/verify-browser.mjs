@@ -178,20 +178,33 @@ eq("1440 宽无横向溢出", audit.overflowX, 0);
 const metaTime = audit.meta;
 ok("显示的是城市当地时间（Asia/Shanghai）", /\d+\/\d+ \d{2}:\d{2}/.test(metaTime), metaTime);
 
-/* 用页面自己的引擎核对：把响应里的浓度再算一遍，必须等于 DOM 上的数字。 */
-const recompute = await page.evaluate(async () => {
+/* 用页面自己的引擎核对：把响应里的浓度再算一遍，必须等于 DOM 上的数字。
+   注意：页面现在会自动按 IP 定位到访客所在城市，所以不能硬编码北京坐标 ——
+   必须从页面自身的 URL 参数读实际坐标，否则永远对不上。 */
+const pageCoords = await page.evaluate(() => {
+  var u = new URLSearchParams(location.search);
+  return { lat: u.get("lat"), lon: u.get("lon") };
+});
+const recompute = await page.evaluate(async (coords) => {
   const E = window.AirLensEngine;
-  const r = await fetch("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=39.906214&longitude=116.3977" +
+  const lat = coords.lat || "39.906214", lon = coords.lon || "116.3977";
+  const r = await fetch("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + lat + "&longitude=" + lon +
     "&current=pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,us_aqi,european_aqi" +
     "&timezone=auto&timeformat=unixtime");
   const d = await r.json();
   const raw = E.toRaw(d.current);
   const cn = E.calcCN(raw);
   return { aqi: cn.aqi, raw: raw, us: d.current.us_aqi, eu: d.current.european_aqi, utcOffset: d.utc_offset_seconds };
-});
+}, pageCoords);
 ok("独立重算的 AQI 与页面显示相差 ≤ 3（上游每小时更新，允许边界抖动）",
   Math.abs(recompute.aqi - audit.big) <= 3, `页面 ${audit.big}，重算 ${recompute.aqi}`);
-eq("北京 UTC 偏移为 8 小时", recompute.utcOffset, 28800);
+/* 不再假定是北京：页面会自动定位到访客所在城市，UTC 偏移随坐标而变。
+   这里只验证偏移是个合理的时区值（±14 小时以内、整 15 分钟倍数）。 */
+ok("UTC 偏移是合理的时区值",
+  typeof recompute.utcOffset === "number" &&
+  Math.abs(recompute.utcOffset) <= 14 * 3600 &&
+  recompute.utcOffset % 900 === 0,
+  String(recompute.utcOffset));
 
 /* 标准切换 --------------------------------------------------------------- */
 async function clickStd(std) {
@@ -234,14 +247,26 @@ ok("切回中国标准数值恢复", backCn.big === String(audit.big), `cn=${aud
 const beforeChart = await page.evaluate(() => document.querySelector("#chart").innerHTML.length);
 await page.click('.chipsel[data-p="pm10"]');
 await page.waitForTimeout(200);
-const afterChart = await page.evaluate(() => ({
-  len: document.querySelector("#chart").innerHTML.length,
-  pressed: document.querySelector('.chipsel[data-p="pm10"]').getAttribute("aria-pressed"),
-  th: /IAQI 100 · 120/.test(document.querySelector("#chart").innerHTML)
-}));
+const afterChart = await page.evaluate(() => {
+  const svg = document.querySelector("#chart");
+  const html = svg.innerHTML;
+  /* 轴顶：取最大的那个 ytick 数值 */
+  const ticks = [...svg.querySelectorAll("text.ytick")].map((t) => Number(t.textContent));
+  const top = Math.max.apply(null, ticks.filter((v) => !isNaN(v)));
+  return {
+    len: html.length,
+    pressed: document.querySelector('.chipsel[data-p="pm10"]').getAttribute("aria-pressed"),
+    hasTh: /IAQI 100 · 120/.test(html),
+    top: top
+  };
+});
 ok("切到 PM₁₀ 后图表重绘", afterChart.len !== beforeChart, `${beforeChart} → ${afterChart.len}`);
 eq("PM₁₀ 按钮 aria-pressed 为 true", afterChart.pressed, "true");
-ok("PM₁₀ 阈值线为 120 μg/m³（2026 版）", afterChart.th);
+/* 阈值线只在 th ≤ 轴顶时绘制（否则会画到图表外，那是之前修掉的 bug）。
+   所以这两条都合法：画了=标注 120；没画=轴顶确实低于 120。 */
+ok("PM₁₀ 阈值线：要么正确标注 120，要么因轴顶 <120 而不画",
+  afterChart.hasTh || afterChart.top < 120,
+  `hasTh=${afterChart.hasTh} top=${afterChart.top}`);
 
 /* 拖拽/悬停 tooltip ----------------------------------------------------- */
 const box = await page.locator("#chart").boundingBox();
@@ -440,6 +465,150 @@ ok("移动端图表宽度适配", mobile.chartW > 200 && mobile.chartW < 400, St
     status: 200, contentType: "application/json",
     body: JSON.stringify({ status: "ok", data: null })
   }), /附近无站|无覆盖/, "x");
+}
+
+/* 搜索同名地点：不能让 5 个同名小村淹没真正的城市 ----------------------- */
+{
+  const pg = await ctx.newPage();
+  await pg.goto(BASE + "?lat=31.2222&lon=121.4581&city=Shanghai", { waitUntil: "domcontentloaded" });
+  await pg.waitForSelector(".hero .num", { timeout: 40000 });
+  await pg.fill("#q", "上海");
+  await pg.waitForSelector("#sugg.on div[data-i]", { timeout: 20000 });
+  await pg.waitForTimeout(500);
+  const s = await pg.evaluate(() => {
+    const all = [...document.querySelectorAll("#sugg div[data-i]")];
+    return {
+      visible: all.filter((d) => d.style.display !== "none").map((d) => d.textContent.replace(/\s+/g, " ").trim()),
+      hidden: all.filter((d) => d.style.display === "none").length,
+      more: (document.querySelector(".sugg-more") || {}).textContent?.replace(/\s+/g, " ").trim() || "",
+      firstHasPop: /万人/.test(all[0] ? all[0].textContent : ""),
+      metaShown: /上海市/.test(all[0] ? all[0].textContent : "")
+    };
+  });
+  eq("搜「上海」主列表只剩 1 条", s.visible.length, 1);
+  ok("主结果是上海市且带人口数", /上海市/.test(s.visible[0]) && /万人/.test(s.visible[0]), s.visible[0]);
+  ok("同名小村被折叠起来", s.hidden >= 3, `隐藏 ${s.hidden} 条`);
+  ok("有「另有 N 个同名地点」的展开入口", /另有.*同名地点/.test(s.more), s.more);
+
+  /* 点展开后小村出现，信息没有被隐藏 */
+  await pg.click(".sugg-more");
+  await pg.waitForTimeout(300);
+  const expanded = await pg.evaluate(() =>
+    [...document.querySelectorAll("#sugg .sugg-extra")].filter((d) => d.style.display !== "none").length);
+  ok("展开后同名地点可见（不隐藏信息）", expanded >= 3, String(expanded));
+  await pg.close();
+}
+
+/* 定位：IP 成功 / IP 失败但时区唯一 / IP 与时区都不可用 ----------------- */
+{
+  const airBody = JSON.stringify({
+    latitude: 0, longitude: 0, utc_offset_seconds: 28800, timezone: "Asia/Shanghai",
+    current: { time: Math.floor(Date.now() / 1000 / 3600) * 3600, pm10: 50, pm2_5: 30, carbon_monoxide: 400, nitrogen_dioxide: 20, sulphur_dioxide: 3, ozone: 40, us_aqi: 90, european_aqi: 45 },
+    hourly: { time: [], pm2_5: [], pm10: [], ozone: [] }
+  });
+
+  /* 1) IP 定位成功 → 自动切到该城市 */
+  const cIp = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: "zh-CN" });
+  await cIp.route("**/air-quality-api.open-meteo.com/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: airBody }));
+  await cIp.route("**/ipwho.is/**", (r) => r.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ success: true, city: "Shanghai", region: "Shanghai", country: "China", country_code: "CN", latitude: 31.2304, longitude: 121.4737 })
+  }));
+  await cIp.route("**/reverse-geocode-client**", (r) => r.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ city: "上海市", locality: "黄浦区", principalSubdivision: "上海市", countryName: "中华人民共和国", countryCode: "CN" })
+  }));
+  const pIp = await cIp.newPage();
+  await pIp.goto(BASE, { waitUntil: "domcontentloaded" });
+  await pIp.waitForTimeout(4500);
+  const ipRes = await pIp.evaluate(() => ({
+    city: (document.querySelector(".cityline h1") || {}).textContent.trim(),
+    note: (document.querySelector("#locnote") || {}).textContent.trim(),
+    url: location.search
+  }));
+  ok("IP 定位后自动切到该城市", /上海市/.test(ipRes.city), ipRes.city);
+  ok("告知用户位置来源", /网络位置|定位到/.test(ipRes.note), ipRes.note);
+  ok("URL 记录定位结果（可分享）", /lat=31\./.test(ipRes.url), ipRes.url);
+  await cIp.close();
+
+  /* 2) IP 失败 + 唯一时区 → 按系统时区推测，并说明是推测 */
+  const cTz = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: "zh-CN", timezoneId: "Asia/Tokyo" });
+  await cTz.route("**/air-quality-api.open-meteo.com/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: airBody }));
+  await cTz.route("**/ipwho.is/**", (r) => r.abort());
+  const pTz = await cTz.newPage();
+  await pTz.goto(BASE, { waitUntil: "domcontentloaded" });
+  await pTz.waitForTimeout(4500);
+  const tzRes = await pTz.evaluate(() => ({
+    city: (document.querySelector(".cityline h1") || {}).textContent.trim(),
+    note: (document.querySelector("#locnote") || {}).textContent.trim()
+  }));
+  ok("时区唯一时可推测城市", /Tokyo/.test(tzRes.city), tzRes.city);
+  ok("明确说明这是时区推测而非真实定位", /推测|时区/.test(tzRes.note), tzRes.note);
+  await cTz.close();
+
+  /* 3) IP 失败 + 一区多城时区（Asia/Shanghai 覆盖全中国）→ 不猜，诚实提示 */
+  const cCn = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: "zh-CN", timezoneId: "Asia/Shanghai" });
+  await cCn.route("**/air-quality-api.open-meteo.com/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: airBody }));
+  await cCn.route("**/ipwho.is/**", (r) => r.abort());
+  const pCn = await cCn.newPage();
+  await pCn.goto(BASE, { waitUntil: "domcontentloaded" });
+  await pCn.waitForTimeout(4500);
+  const cnRes = await pCn.evaluate(() => ({
+    note: (document.querySelector("#locnote") || {}).textContent.trim()
+  }));
+  /* 这条是关键：宁可承认不知道，也不能用「全中国一个时区」去猜某个城市 */
+  ok("一区多城时不武断猜测，明确说没能定位", /没能自动定位/.test(cnRes.note), cnRes.note);
+  await cCn.close();
+
+  /* 4) 已有上次访问位置 → 不再触发 IP 定位 */
+  const cSaved = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: "zh-CN" });
+  await cSaved.addInitScript(() => {
+    try { localStorage.setItem("airlens.last", JSON.stringify({ lat: 30.67, lon: 104.07, city: "成都", admin: "四川 · 中国", tzOff: 28800, tz: "Asia/Shanghai" })); } catch (e) {}
+  });
+  await cSaved.route("**/air-quality-api.open-meteo.com/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: airBody }));
+  let ipHits = 0;
+  await cSaved.route("**/ipwho.is/**", (r) => { ipHits++; r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, city: "X", latitude: 1, longitude: 1 }) }); });
+  const pSaved = await cSaved.newPage();
+  await pSaved.goto(BASE, { waitUntil: "domcontentloaded" });
+  await pSaved.waitForTimeout(3500);
+  const savedRes = await pSaved.evaluate(() => (document.querySelector(".cityline h1") || {}).textContent.trim());
+  eq("尊重上次访问的城市", savedRes, "成都");
+  eq("有上次记录时不发 IP 定位请求", ipHits, 0);
+  await cSaved.close();
+}
+
+/* 时序数据缺失时必须优雅降级，不能整页崩 --------------------------------- */
+{
+  const now = Math.floor(Date.now() / 1000 / 3600) * 3600;
+  const cases = [
+    ["hourly 空数组", { time: [], pm2_5: [], pm10: [], ozone: [] }],
+    ["hourly 全 null", { time: [now, now + 3600], pm2_5: [null, null], pm10: [null, null], ozone: [null, null] }]
+  ];
+  for (const [label, hourly] of cases) {
+    const c = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    await c.route("**/air-quality-api.open-meteo.com/**", (r) => r.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({
+        latitude: 0, longitude: 0, utc_offset_seconds: 0, timezone: "UTC",
+        current: { time: now, pm10: 50, pm2_5: 30, carbon_monoxide: 400, nitrogen_dioxide: 20, sulphur_dioxide: 3, ozone: 40, us_aqi: 90, european_aqi: 45 },
+        hourly: hourly
+      })
+    }));
+    await c.route("**/ipwho.is/**", (r) => r.abort());
+    const pg = await c.newPage();
+    const errs = [];
+    pg.on("pageerror", (e) => errs.push(e.message));
+    await pg.goto(BASE, { waitUntil: "domcontentloaded" });
+    await pg.waitForSelector(".hero .num", { timeout: 30000 });
+    await pg.waitForTimeout(1200);
+    const res = await pg.evaluate(() => ({
+      hero: !!document.querySelector(".hero .num"),
+      big: document.querySelector(".hero .num").textContent.trim()
+    }));
+    ok(`${label} 时主数据仍正常渲染`, res.hero && /^\d+$/.test(res.big), `${label}: ${res.big}`);
+    ok(`${label} 时无 JS 异常`, errs.length === 0, errs.join(" | "));
+    await c.close();
+  }
 }
 
 /* 截图 ----------------------------------------------------------------- */

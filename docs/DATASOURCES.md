@@ -165,3 +165,52 @@ done
 # 风速单位（默认 km/h）
 curl -s "https://api.open-meteo.com/v1/forecast?latitude=39.9&longitude=116.4&current=wind_speed_10m" | head -c 200
 ```
+
+---
+
+## 9. IP 定位与反向地理编码（三轮新增）
+
+### 9.1 ipwho.is — ✅ 用于选默认城市
+
+```
+GET https://ipwho.is/
+```
+
+| 项 | 实测 |
+|---|---|
+| 鉴权 | 无需 key |
+| CORS | `access-control-allow-origin: *` |
+| 返回 | `city` / `region` / `country` / `latitude` / `longitude` / `timezone` |
+| 精度 | 城市级 |
+
+⚠️ **IPv6 出口可能定位到机房城市**。本机实测返回 `Los Angeles`（实际在中国），
+原因是出口 IPv6 属于 Akari Networks 的洛杉矶节点。所以 IP 定位只作为**默认值来源**，
+不当作事实 —— 界面上明说「已按网络位置定位」，用户搜索会覆盖它。
+
+`ipapi.co` 实测 429 限流，未采用。`get.geojs.io` 可用但字段为字符串，未采用。
+
+### 9.2 BigDataCloud reverse-geocode-client — ✅ 用于坐标转地名
+
+```
+GET https://api.bigdatacloud.net/data/reverse-geocode-client
+    ?latitude=31.2304&longitude=121.4737&localityLanguage=zh
+```
+
+| 项 | 实测 |
+|---|---|
+| 鉴权 | 无需 key（客户端端点） |
+| CORS | `access-control-allow-origin: *` |
+| 中文本地化 | 中国大陆返回「上海市」「北京市」；港澳台/海外返回当地语言 |
+
+五个探针实测：
+
+| 坐标 | `city` | `locality` | `principalSubdivision` |
+| --- | --- | --- | --- |
+| 上海 | 上海市 | 黃浦區 | 上海市 |
+| 北京 | 北京市 | 東城區 | 北京市 |
+| 香港 | 香港 | 油尖旺區 | （空） |
+| 纽约 | 纽约 | 曼哈頓 | 纽约州 |
+| 东京 | 東京都 | 杉並區 | 東京都 |
+
+**注意返回的是繁体**（黃浦區、東京都）—— 这是该服务中文语言包的特性，不是 bug。
+强行做繁简转换会引入新的错误面（地名转错比显示繁体更糟），故保留原样。

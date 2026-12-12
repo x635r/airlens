@@ -60,7 +60,9 @@ CONTENT_TYPES = {
 }
 
 # Pages 的 _headers 语法。
-# CSP 的 connect-src 只放四个数据源域 —— 多了是安全漏洞，少了页面取不到数。
+# CSP 的 connect-src 只放实际用到的数据源域 —— 多了是安全漏洞，少了页面取不到数。
+# 六个域：三个 Open-Meteo（空气/气象/地名检索）+ WAQI（地面站）+
+#         ipwho.is（IP 定位）+ bigdatacloud（坐标反查地名）。
 # style-src 需要 'unsafe-inline'：渲染层用 style="--c:#xxx" 传等级色，
 # 改成 6 个 class 需要 CSS 与 JS 各维护一份色表，收益不抵复杂度。
 HEADERS_FILE = """\
@@ -69,7 +71,7 @@ HEADERS_FILE = """\
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
   Permissions-Policy: geolocation=(), microphone=(), camera=(), interest-cohort=()
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://air-quality-api.open-meteo.com https://api.open-meteo.com https://geocoding-api.open-meteo.com https://api.waqi.info; font-src 'self'; form-action 'none'; base-uri 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://air-quality-api.open-meteo.com https://api.open-meteo.com https://geocoding-api.open-meteo.com https://api.waqi.info https://ipwho.is https://api.bigdatacloud.net; font-src 'self'; form-action 'none'; base-uri 'self'; frame-ancestors 'none'
 
 /index.html
   Cache-Control: public, max-age=300, must-revalidate

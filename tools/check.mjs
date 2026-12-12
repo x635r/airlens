@@ -33,6 +33,8 @@ const ALLOWED_HOSTS = new Set([
   "api.open-meteo.com",
   "geocoding-api.open-meteo.com",
   "api.waqi.info",
+  "ipwho.is",
+  "api.bigdatacloud.net",
   "aqicn.org"
 ]);
 
@@ -49,7 +51,7 @@ for (const [host, where] of seenHosts) {
   check(`外部域名在白名单内：${host}`, ALLOWED_HOSTS.has(host), `出现在 ${where}`);
 }
 check("外链页面只有 aqicn.org 一个（其余都是 fetch 数据源）",
-  [...seenHosts.keys()].filter((h) => ALLOWED_HOSTS.has(h)).length <= 5);
+  [...seenHosts.keys()].filter((h) => ALLOWED_HOSTS.has(h)).length <= 7);
 
 /* 2. 无第三方脚本 / 无动态代码执行 -------------------------------------- */
 const scriptSrcs = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map((m) => m[1]);

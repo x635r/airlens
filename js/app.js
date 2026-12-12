@@ -20,7 +20,8 @@
     token: "airlens.waqi_token",
     favs: "airlens.favs",
     last: "airlens.last",
-    std: "airlens.std"
+    std: "airlens.std",
+    located: "airlens.located"
   };
 
   function lsGet(k) {
@@ -107,6 +108,8 @@
 
   /* ---------------------------------------------------------------- 状态 */
   var state = {
+    /* 默认位置只是兜底，实际启动时会尝试 IP 定位覆盖掉它。
+       刻意不写死在某个真实城市 —— 那会让「默认城市」变成一种无声的偏见。 */
     lat: 39.906214, lon: 116.3977, city: "北京", admin: "中国",
     tzOff: 8 * 3600, tz: "Asia/Shanghai",
     std: "cn",
@@ -115,7 +118,9 @@
     loading: false,
     token: lsGet(LS.token) || "",
     favs: [],
-    seq: 0
+    seq: 0,
+    /* 位置来源：url / saved / ip / browser / default，用来决定要不要显示「定位」提示 */
+    locSource: "default"
   };
 
   /* 收藏：{city, admin, lat, lon, tzOff, aqi, level} */
@@ -127,8 +132,10 @@
     }).slice(0, 8);
   })();
 
-  /* 启动位置：URL 参数 > 上次访问 > 北京 */
-  var boot = { lat: null, lon: null, city: "", admin: "" };
+  /* 启动位置优先级：URL 参数 > 上次访问 > 访客实际位置 > 内置兜底。
+     前两者是「用户已经表达过的意图」，必须尊重；只有都没有时才去猜他在哪。 */
+  var boot = { lat: null, lon: null, city: "", admin: "", tzOff: null, tz: "" };
+  var hasUrlLoc = false;
   try {
     var u = new URLSearchParams(window.location.search);
     if (u.get("lat") && u.get("lon")) {
@@ -136,6 +143,7 @@
       boot.lon = parseFloat(u.get("lon"));
       boot.city = (u.get("city") || "自定义地点").slice(0, 40);
       boot.admin = (u.get("admin") || "").slice(0, 60);
+      hasUrlLoc = true;
       state.std = ["cn", "us", "eu", "raw"].indexOf(u.get("std")) >= 0 ? u.get("std") : state.std;
     }
   } catch (e) { /* 老浏览器没有 URLSearchParams，忽略 */ }
@@ -145,7 +153,7 @@
     if (last && typeof last.lat === "number") {
       boot.lat = last.lat; boot.lon = last.lon;
       boot.city = last.city || state.city; boot.admin = last.admin || "";
-      boot.tzOff = typeof last.tzOff === "number" ? last.tzOff : state.tzOff;
+      boot.tzOff = typeof last.tzOff === "number" ? last.tzOff : null;
       boot.tz = typeof last.tz === "string" ? last.tz : "";
     }
   }
@@ -155,6 +163,7 @@
     state.admin = boot.admin || "";
     if (typeof boot.tzOff === "number") state.tzOff = boot.tzOff;
     if (boot.tz) state.tz = boot.tz;
+    state.locSource = hasUrlLoc ? "url" : "saved";
   }
   var savedStd = lsGet(LS.std);
   if (["cn", "us", "eu", "raw"].indexOf(savedStd) >= 0 && !(new URLSearchParams(location.search).get("std"))) {
@@ -269,7 +278,7 @@
       '<div class="hero" style="--tint:#C9C6BC">' +
         '<div class="cityline">' +
           "<h1>" + esc(state.city) + "</h1>" +
-          '<span class="meta">' + esc(state.admin || "—") + (n.ts ? " · " + fmtCityTime(n.ts, n.tzOff, true, n.tz) : "") + "</span>" +
+          '<span class="meta">' + metaLine(state.admin, n) + "</span>" +
           '<span class="trust na"><span class="dot"></span>无数据</span>' +
         "</div>" +
         '<div class="bignum"><div class="numwrap">' +
@@ -327,6 +336,15 @@
     return { k: "lo", label: "显著偏离 · 偏差 " + dev.toFixed(0) + "%", title: "模型与地面站偏差超过 40%，应优先参考地面站。" };
   }
 
+  /* 城市下面那行副标题：有行政区就「省 · 国家 · 时间」，没有就只显示时间。
+     空 admin 时不要留一个孤零零的「—」，那是视觉噪音。 */
+  function metaLine(admin, n) {
+    var parts = [];
+    if (admin) parts.push(esc(admin));
+    if (n && n.ts) parts.push(fmtCityTime(n.ts, n.tzOff, true, n.tz));
+    return parts.join(" · ") || "—";
+  }
+
   function heroHTML(n, v) {
     var L = v.level;
     var other = [];
@@ -358,7 +376,7 @@
       '<div class="hero" style="--tint:' + L.color + '">' +
         '<div class="cityline">' +
           "<h1>" + esc(state.city) + "</h1>" +
-          '<span class="meta">' + esc(state.admin || "—") + " · " + fmtCityTime(n.ts, n.tzOff, true, n.tz) + "</span>" +
+          '<span class="meta">' + metaLine(state.admin, n) + "</span>" +
           '<span class="trust ' + trust.k + '" title="' + esc(trust.title) + '"><span class="dot"></span>' + esc(trust.label) + "</span>" +
         "</div>" +
         '<div class="bignum">' +
@@ -808,8 +826,10 @@
       (thY != null
         ? '<line x1="' + PL + '" y1="' + thY.toFixed(1) + '" x2="' + (W - PR) + '" y2="' + thY.toFixed(1) +
             '" stroke="#FF7E00" stroke-width="1" stroke-dasharray="2 4"/>' +
-          '<text x="' + (PL + 4) + '" y="' + (thY - 5).toFixed(1) +
-            '" font-size="9.5" fill="#B25A00" font-family="ui-monospace,monospace">IAQI 100 · ' + th + " μg/m³</text>"
+          '<text x="' + (W - PR - 4) + '" y="' + (thY - 7).toFixed(1) +
+            '" text-anchor="end" font-size="9.5" fill="#B25A00" font-family="ui-monospace,monospace"' +
+            ' stroke="#fff" stroke-width="2.5" paint-order="stroke" stroke-linejoin="round"' +
+            '>IAQI 100 · ' + th + " μg/m³</text>"
         : "") +
       '<path d="' + area + '" fill="url(#ag)"/>' +
       '<path d="' + hist + '" fill="none" stroke="#16161A" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
@@ -991,6 +1011,21 @@
     if (combo) combo.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
+  /* 一条搜索结果的 DOM。人口是区分「上海」与「上海村」的关键信号，必须显示；
+     没有人口数据时明确写出来，而不是留空让人误以为是加载中。 */
+  function suggRow(c, i, isExtra) {
+    var where = [c.admin1, c.country].filter(Boolean).join(" · ");
+    var pop = c.population
+      ? (c.population >= 1e6
+          ? Math.round(c.population / 1e4) + " 万人"
+          : (c.population / 1e4).toFixed(1) + " 万人")
+      : "无人口数据";
+    return '<div data-i="' + i + '" role="option" tabindex="0"' +
+      (isExtra ? ' class="sugg-extra"' : "") + '>' +
+      "<span style='color:var(--ink)'>" + esc(c.name) + "</span>" +
+      "<span class='sugg-meta'>" + esc(where) + " · " + esc(pop) + "</span></div>";
+  }
+
   $("#q").addEventListener("input", function (e) {
     clearTimeout(searchTimer);
     var v = e.target.value.trim();
@@ -998,23 +1033,33 @@
     if (!v) { setSuggOpen(false); box.innerHTML = ""; return; }
     searchTimer = setTimeout(function () {
       var my = ++searchSeq;
-      A.searchPlaces(v).then(function (list) {
+      A.searchPlaces(v).then(function (res) {
         if (my !== searchSeq) return;
+        var list = (res && res.primary) || [];
+        var extra = (res && res.extra) || [];
         if (!list.length) {
           box.innerHTML = '<div class="empty" role="option" aria-disabled="true">没有找到匹配的城市</div>';
           setSuggOpen(true);
           return;
         }
-        box.innerHTML = list.map(function (c, i) {
-          var where = [c.admin1, c.country].filter(Boolean).join(" · ");
-          return '<div data-i="' + i + '" role="option" tabindex="0" id="sugg-opt-' + i + '">' +
-            "<span style='color:var(--ink)'>" + esc(c.name) + "</span>" +
-            "<span>" + esc(where) + "</span></div>";
-        }).join("");
+        var rows = list.map(function (c, i) { return suggRow(c, i); });
+
+        /* 同名的小地名折叠起来：默认不占位置，但可展开 ——
+           既不淹没主结果，也不隐藏信息。 */
+        if (extra.length) {
+          rows.push('<div class="sugg-more" data-more="1" role="option" tabindex="0">' +
+            "另有 " + extra.length + " 个同名地点（人口数据缺失）<span>展开</span></div>");
+          extra.forEach(function (c, i) { rows.push(suggRow(c, list.length + i, true)); });
+        }
+        box.innerHTML = rows.join("");
         setSuggOpen(true);
+        /* 折叠项初始隐藏，点「展开」后才显示 */
+        $$(".sugg-extra", box).forEach(function (n) { n.style.display = "none"; });
+
         $$("div[data-i]", box).forEach(function (d) {
           var pickOne = function () {
-            var c = list[+d.dataset.i];
+            var idx = +d.dataset.i;
+            var c = idx < list.length ? list[idx] : extra[idx - list.length];
             setSuggOpen(false);
             $("#q").value = "";
             goTo(c.latitude, c.longitude, c.name, [c.admin1, c.country].filter(Boolean).join(" · "));
@@ -1025,13 +1070,28 @@
             else if (ev.key === "Escape") { setSuggOpen(false); $("#q").focus(); }
             else if (ev.key === "ArrowDown") {
               ev.preventDefault();
-              var n = d.nextElementSibling; if (n && n.dataset.i != null) n.focus();
+              var n = d.nextElementSibling;
+              while (n && n.style.display === "none") n = n.nextElementSibling;
+              if (n) n.focus();
             } else if (ev.key === "ArrowUp") {
               ev.preventDefault();
-              var p = d.previousElementSibling; if (p && p.dataset.i != null) p.focus(); else $("#q").focus();
+              var p = d.previousElementSibling;
+              while (p && p.style.display === "none") p = p.previousElementSibling;
+              if (p) p.focus(); else $("#q").focus();
             }
           };
         });
+        var more = $(".sugg-more", box);
+        if (more) {
+          var toggleMore = function () {
+            var open = more.dataset.open === "1";
+            $$(".sugg-extra", box).forEach(function (n) { n.style.display = open ? "none" : "flex"; });
+            more.dataset.open = open ? "0" : "1";
+            more.lastChild.textContent = open ? "展开" : "收起";
+          };
+          more.onclick = toggleMore;
+          more.onkeydown = function (e2) { if (e2.key === "Enter" || e2.key === " ") { e2.preventDefault(); toggleMore(); } };
+        }
       }).catch(function () {
         if (my !== searchSeq) return;
         box.innerHTML = '<div class="empty" role="option" aria-disabled="true">搜索服务不可用，请稍后重试</div>';
@@ -1050,6 +1110,9 @@
     if (v) lsSet(LS.token, v); else { try { localStorage.removeItem(LS.token); } catch (e) {} }
     load();
   };
+
+  var locBtn = $("#locbtn");
+  if (locBtn) locBtn.onclick = function () { locateExact(locBtn); };
 
   /* 移动端才显示这个折叠开关；桌面端 CSS 直接不渲染按钮 */
   var advBtn = $("#advtoggle");
@@ -1103,9 +1166,128 @@
     }
   });
 
+  /* ------------------------------------------------------------ 首次定位
+     只在「用户还没表达过位置偏好」时跑一次：URL 带了坐标、或上次访问记录存在，
+     都说明用户已经选过地方，不该用 IP 把他拽回去。
+     全程静默：失败不弹窗、不写错误状态，页面就用默认位置继续工作。
+
+     三层兜底，前一层失败才试下一层：
+       1. IP 定位（ipwho.is）—— 静默、快、城市级精度，作为主力
+       2. 浏览器时区（Intl）—— IP 被墙/超时时，时区名里常带城市（Asia/Shanghai）
+       3. 都不行 → 保持内置默认，但界面上不假装知道你在哪
+     不做「首屏自动请求浏览器精确定位」：那会立刻弹权限框，为了选个默认城市
+     打断用户不值得。精确定位留给侧栏那个按钮，由用户主动点。 */
+  function locateOnce() {
+    if (state.locSource !== "default") return;      /* 已有更可信的位置 */
+    if (lsGet(LS.located)) return;                  /* 每台设备只自动定位一次 */
+
+    A.geoByIp().then(function (ip) {
+      if (ip) return applyIpLocation(ip);
+      /* IP 不可用：先试时区兜底，仍不行就明说「没能定位」。 */
+      if (!applyTzLocation()) {
+        showLocNote("没能自动定位到你的城市，当前显示的是默认地点。请搜索或点「用精确定位」。");
+      }
+    }).catch(function () {
+      if (!applyTzLocation()) {
+        showLocNote("没能自动定位到你的城市，当前显示的是默认地点。请搜索或点「用精确定位」。");
+      }
+    });
+  }
+
+  function applyIpLocation(ip) {
+    lsSet(LS.located, "1");
+    var far = Math.abs(ip.lat - state.lat) > 0.5 || Math.abs(ip.lon - state.lon) > 0.5;
+    if (!far) return null;
+    return A.reverseGeocode(ip.lat, ip.lon).then(function (name) {
+      var city = (name && name.city) || ip.city || "我的位置";
+      /* 反向地理编码的 admin 已处理「直辖市不重复」，优先用它；
+         拿不到才退回 IP 服务给的英文 region/country。 */
+      var admin = (name && name.admin) ||
+                  [ip.region, ip.country].filter(Boolean).join(" · ");
+      state.locSource = "ip";
+      goTo(ip.lat, ip.lon, city, admin);
+      showLocNote("已按网络位置定位到 " + city + "，可搜索或收藏切换");
+    });
+  }
+
+  /* 时区兜底：从 IANA 时区名反推城市。
+     只保留「一个时区基本等于一个都会区」的条目。
+
+     刻意排除：
+       Asia/Shanghai   —— 覆盖全中国，猜上海和猜北京一样武断
+       Asia/Chongqing  —— 同上（Windows 遗留名，实际也是东八区全域）
+       America/Chicago / America/Denver —— 覆盖美国中西部数十个城市
+     这类「一区多城」的时区宁可不用：猜错比不猜更糟，用户会以为定位成功了。 */
+  var TZ_CITY = {
+    "Asia/Hong_Kong": { city: "香港", admin: "中国", lat: 22.3193, lon: 114.1694 },
+    "Asia/Macau": { city: "澳门", admin: "中国", lat: 22.1987, lon: 113.5439 },
+    "Asia/Taipei": { city: "台北", admin: "台湾", lat: 25.0330, lon: 121.5654 },
+    "Asia/Tokyo": { city: "Tokyo", admin: "Japan", lat: 35.6762, lon: 139.6503 },
+    "Asia/Seoul": { city: "Seoul", admin: "South Korea", lat: 37.5665, lon: 126.9780 },
+    "Asia/Singapore": { city: "Singapore", admin: "Singapore", lat: 1.3521, lon: 103.8198 },
+    "Asia/Bangkok": { city: "Bangkok", admin: "Thailand", lat: 13.7563, lon: 100.5018 },
+    "Asia/Kolkata": { city: "Kolkata", admin: "India", lat: 22.5726, lon: 88.3639 },
+    "Asia/Dubai": { city: "Dubai", admin: "UAE", lat: 25.2048, lon: 55.2708 },
+    "Europe/London": { city: "London", admin: "UK", lat: 51.5072, lon: -0.1276 },
+    "Europe/Paris": { city: "Paris", admin: "France", lat: 48.8566, lon: 2.3522 },
+    "Europe/Berlin": { city: "Berlin", admin: "Germany", lat: 52.5200, lon: 13.4050 },
+    "Europe/Moscow": { city: "Moscow", admin: "Russia", lat: 55.7558, lon: 37.6173 },
+    "America/New_York": { city: "New York", admin: "USA", lat: 40.7128, lon: -74.0060 },
+    "America/Los_Angeles": { city: "Los Angeles", admin: "USA", lat: 34.0522, lon: -118.2437 },
+    "America/Sao_Paulo": { city: "São Paulo", admin: "Brazil", lat: -23.5505, lon: -46.6333 },
+    "Australia/Sydney": { city: "Sydney", admin: "Australia", lat: -33.8688, lon: 151.2093 }
+  };
+
+  function applyTzLocation() {
+    var tz = "";
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return false; }
+    var hit = TZ_CITY[tz];
+    if (!hit) return false;
+    var far = Math.abs(hit.lat - state.lat) > 0.5 || Math.abs(hit.lon - state.lon) > 0.5;
+    if (!far) return false;
+    lsSet(LS.located, "1");
+    state.locSource = "tz";
+    goTo(hit.lat, hit.lon, hit.city, hit.admin);
+    showLocNote("网络定位不可用，已按系统时区（" + tz + "）推测为 " + hit.city + "。可搜索或点击精确定位修正。");
+    return true;
+  }
+
+  /* 浏览器精确定位：只在用户主动点按钮时调用（首屏弹权限框体验很差）。 */
+  function locateExact(btn) {
+    if (btn) { btn.disabled = true; btn.textContent = "定位中…"; }
+    var restore = function () {
+      if (btn) { btn.disabled = false; btn.textContent = "用精确定位"; }
+    };
+    A.geoByBrowser(12000).then(function (pos) {
+      return A.reverseGeocode(pos.lat, pos.lon).then(function (name) {
+        var city = (name && name.city) || "我的位置";
+        var admin = (name && name.admin) || "";
+        state.locSource = "browser";
+        lsSet(LS.located, "1");
+        goTo(pos.lat, pos.lon, city, admin);
+        showLocNote("已按精确定位到 " + city);
+      });
+    }).catch(function (e) {
+      showLocNote("定位失败：" + (e && e.message ? e.message : "未知原因") + "。可直接搜索城市名。", true);
+    }).then(restore, restore);
+  }
+
+  /* 顶部的一条轻提示，3 秒后淡出。不用 alert —— 那是打断，不是告知。 */
+  function showLocNote(text, isErr) {
+    var el = $("#locnote");
+    if (!el) return;
+    el.textContent = text;
+    el.className = "locnote on" + (isErr ? " err" : "");
+    clearTimeout(showLocNote._t);
+    showLocNote._t = setTimeout(function () { el.className = "locnote"; }, 4200);
+  }
+
   /* 首屏 */
   if (state.token) $("#tok").value = state.token;
   renderFavs();
   state.loading = true;
   load();
+  /* 首屏先按已知位置渲染（不阻塞），定位成功后再切换 ——
+     绝不让 IP 查询把首屏拖慢。 */
+  locateOnce();
 })();

@@ -4,7 +4,12 @@
    信息层级靠留白与字号，不靠边框。
    ========================================================================== */
 
+/* 页面是刻意的浅色设计（纸感底色）。
+   `color-scheme: only light` 告诉浏览器不要把它当「浅色网页」去做自动反色 ——
+   否则某些环境（强制深色模式、部分 Windows 高对比度设置、浏览器夜间模式）
+   会把整页反转成发灰的深色，橙红色带变成土黄，可读性大幅下降。 */
 :root {
+  color-scheme: only light;
   --bg: #FAFAF7;
   --panel: #FFFFFF;
   --ink: #16161A;
@@ -72,15 +77,25 @@ aside {
   position: absolute; top: calc(100% + 5px); left: 0; right: 0; background: #fff;
   border: 1px solid var(--line); border-radius: 10px;
   box-shadow: 0 8px 26px rgba(0, 0, 0, .09); overflow: hidden; z-index: 50; display: none;
+  max-height: 320px; overflow-y: auto;
 }
 .sugg.on { display: block; }
 .sugg div {
   padding: 9px 11px; font-size: 13px; cursor: pointer;
-  display: flex; justify-content: space-between; gap: 8px;
+  display: flex; justify-content: space-between; gap: 8px; align-items: baseline;
 }
 .sugg div:hover, .sugg div:focus { background: #F6F5F0; outline: none; }
 .sugg div span { color: var(--ink3); font-size: 11px; text-align: right; }
+/* 第一个结果（排序最相关）加一条左侧强调，避免用户在 6 条同名里犹豫 */
+.sugg div:first-child { box-shadow: inset 2px 0 0 var(--ink); }
+.sugg .sugg-meta { white-space: nowrap; }
 .sugg .empty { color: var(--ink3); cursor: default; }
+.sugg .sugg-extra { background: #FCFCFA; }
+.sugg .sugg-more {
+  font-size: 11.5px; color: var(--ink3); border-top: 1px solid var(--line2);
+  cursor: pointer;
+}
+.sugg .sugg-more span { margin-left: auto; text-decoration: underline; text-underline-offset: 2px; }
 
 .favs { display: flex; flex-direction: column; gap: 2px; }
 .fav {
@@ -101,6 +116,23 @@ aside {
 .fav:hover .x, .fav:focus-within .x { opacity: 1; }
 .fav .x:hover { color: var(--bad); }
 .favs .hint { font-size: 11.5px; color: var(--ink3); padding: 4px 0; }
+
+/* 定位行 */
+.locrow { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.locbtn {
+  padding: 5px 10px; border: 1px solid var(--line); border-radius: 7px;
+  background: #fff; font-size: 11.5px; color: var(--ink2); white-space: nowrap;
+}
+.locbtn:hover:not(:disabled) { border-color: var(--ink3); color: var(--ink); }
+.locbtn:disabled { opacity: .5; cursor: default; }
+.lochint { font-size: 10.5px; color: var(--ink3); }
+.locnote {
+  font-size: 11px; line-height: 1.55; color: var(--ink3);
+  max-height: 0; overflow: hidden; opacity: 0;
+  transition: max-height .25s, opacity .25s, margin .25s;
+}
+.locnote.on { max-height: 80px; opacity: 1; margin-top: 7px; color: var(--ink2); }
+.locnote.err { color: var(--bad); }
 
 .std-seg {
   display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line);

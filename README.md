@@ -42,7 +42,8 @@ Open-Meteo 这类免 key 接口在中国区返回的是 CAMS 全球模式值，�
 | 国标 AQI 引擎 | 按 HJ 633—2026 式(1)(2) 自算，六项污染物 + 首要污染物 + 并列判定 |
 | 四套标准切换 | 中国 HJ 633 / 美国 EPA / 欧洲 EAQI / 原始浓度 |
 | 趋势图 | 过去 24h 回溯 + 未来 5 天预报，手写 SVG，标注 IAQI=100 对应浓度线 |
-| 城市搜索 | Open-Meteo Geocoding，中文可用，同名城市显示省份区分 |
+| 城市搜索 | Open-Meteo Geocoding，中文可用；同名地点按人口排序，小地名折叠，不再让「上海村」淹没「上海市」 |
+| 自动定位 | 打开即按 IP 定位到所在城市；失败时按系统时区推测（仅限一区一城的时区），再不行就明说没定位到 |
 | 收藏 | 最多 8 个，按 S 键或点击切换，AQI 数值随访问刷新 |
 | 分享链接 | URL 带 lat/lon/city，可直接分享某个地点 |
 | 移动端适配 | 侧栏折叠，数据首屏可见 |
@@ -54,7 +55,7 @@ Open-Meteo 这类免 key 接口在中国区返回的是 CAMS 全球模式值，�
 | 项 | 值 |
 | --- | --- |
 | 维护状态 | 活跃 |
-| 最后验证 | 2026-12-12 二轮审计后，43 静态 + 92 引擎 + 64 浏览器 + 19 线上全部通过 |
+| 最后验证 | 2026-12-12，47 静态 + 104 引擎 + 81 浏览器全部通过 |
 | 已知限制 | 见下 |
 
 ### 已知限制
@@ -141,6 +142,8 @@ node tools/verify-live.mjs      # 线上站点（已部署 URL + CSP 合规）
 | `api.open-meteo.com` | 气温、湿度、风速风向、降水、UV | 免 key | 模式值 |
 | `geocoding-api.open-meteo.com` | 城市搜索 | 免 key | — |
 | `api.waqi.info` | 地面监测站（按坐标取最近站） | 用户自备 token | 实测（多地环保监测中心聚合） |
+| `ipwho.is` | IP 定位（选默认城市） | 免 key | 城市级，IPv6 可能不准 |
+| `api.bigdatacloud.net` | 坐标反查地名（中文） | 免 key | 港澳台/海外返回当地语言 |
 
 详细的字段、单位、CORS、踩坑记录见 [`docs/DATASOURCES.md`](docs/DATASOURCES.md)。
 国标表值转录与四源交叉验证见 [`docs/AQI-STANDARD.md`](docs/AQI-STANDARD.md)。
@@ -177,8 +180,8 @@ airlens/
 │   ├── build.ps1         验证入口（可带 -Browser / -Shots / -Deploy）
 │   ├── serve.ps1         本地预览
 │   ├── check.mjs         静态约束检查
-│   ├── test-engine.mjs   引擎单元测试（92 项）
-│   ├── verify-browser.mjs 真实浏览器验证（64 项）
+│   ├── test-engine.mjs   引擎单元测试（104 项，含搜索排序与折叠）
+│   ├── verify-browser.mjs 真实浏览器验证（81 项，含定位与搜索）
 │   ├── verify-live.mjs   线上站点验证（19 项，含 CSP 与指针可见性）
 │   └── deploy.py         Cloudflare Pages 部署（staging + wrangler）
 ├── AGENTS.md

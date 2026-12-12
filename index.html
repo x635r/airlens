@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AirLens · 空气对照镜 — AQI 多源交叉验证</title>
 <meta name="description" content="把 CAMS 模型值、地面监测站与 HJ 633—2026 国标算法放在同一张表里对照：看清模型值和实测到底差多少，而不是只给一个好看的 AQI。">
-<meta name="color-scheme" content="light">
+<meta name="color-scheme" content="only light">
 <meta name="theme-color" content="#FAFAF7">
+<meta name="supported-color-schemes" content="light">
 <meta property="og:title" content="AirLens · 空气对照镜">
 <meta property="og:description" content="模型值 vs 地面实测 vs 国标算法：同一时刻的空气质量，三个来源差多少。">
 <meta property="og:type" content="website">
@@ -31,7 +32,12 @@
                aria-labelledby="search-label" aria-autocomplete="list" aria-describedby="search-hint">
         <div class="sugg" id="sugg" role="listbox" aria-label="城市搜索结果"></div>
       </div>
-      <div class="sr-only" id="search-hint">输入城市名，从下拉结果中选择</div>
+      <div class="sr-only" id="search-hint">输入城市名，从下拉结果中选择。结果显示省份与人口，用于区分同名地点。</div>
+      <div class="locrow">
+        <button type="button" class="locbtn" id="locbtn">用精确定位</button>
+        <span class="lochint">或直接搜索城市</span>
+      </div>
+      <div class="locnote" id="locnote" role="status" aria-live="polite"></div>
     </div>
 
     <div>

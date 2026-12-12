@@ -209,6 +209,61 @@ eq("CN 色带 7 个刻度（0 到 500）", E.ACTION_LEVELS.cn.ticks, [0, 50, 100
   ok("waqiUrl 对 token 做编码", A.waqiUrl(1, 2, "a b&c").includes("token=a%20b%26c"));
 }
 
+/* --------------------------------------------------------- 搜索排序与折叠
+   上游对「上海」会返回 6 条同名结果，其中 5 条是人口数据缺失的小村庄。
+   直接列出来等于让用户自己猜 —— 这里锁死排序与折叠行为。 */
+{
+  const raw = [
+    { name: "上海", admin1: "上海市", country: "中国", population: 24874500, latitude: 31.2222 },
+    { name: "上海", admin1: "浙江", country: "中国", population: null, latitude: 29.3296 },
+    { name: "上海", admin1: "云南", country: "中国", population: null, latitude: 27.0741 },
+    { name: "上海", admin1: "云南", country: "中国", population: null, latitude: 26.5058 },
+    { name: "上海", admin1: "云南", country: "中国", population: null, latitude: 26.0577 },
+    { name: "上海", admin1: "四川", country: "中国", population: null, latitude: 27.5656 }
+  ];
+  const r = A.rankPlaces(raw, "上海");
+  eq("首条是人口最多的上海直辖市", r.primary[0].admin1, "上海市");
+  eq("首条人口 2487 万", r.primary[0].population, 24874500);
+  eq("5 个同名小村被折叠", r.extra.length, 5);
+  eq("主列表只剩 1 条", r.primary.length, 1);
+  ok("折叠项仍然可取用（不丢信息）",
+    r.extra.every((x) => typeof x.latitude === "number"));
+}
+{
+  /* 人口相近时不应折叠（避免误伤真正同级的候选城市） */
+  const raw = [
+    { name: "Springfield", admin1: "Illinois", country: "USA", population: 114394 },
+    { name: "Springfield", admin1: "Missouri", country: "USA", population: 169176 }
+  ];
+  const r = A.rankPlaces(raw, "Springfield");
+  eq("人口相近时两条都保留", r.primary.length, 2);
+  eq("人口多的排前面", r.primary[0].admin1, "Missouri");
+  eq("无折叠项", r.extra.length, 0);
+}
+{
+  /* 首条人口不足 50 万时不折叠：说明这是个小地方，同名项都可能同量级 */
+  const raw = [
+    { name: "小村", admin1: "A", population: 300 },
+    { name: "小村", admin1: "B", population: null }
+  ];
+  const r = A.rankPlaces(raw, "小村");
+  eq("小地方不折叠", r.primary.length, 2);
+}
+{
+  /* 名称精确匹配优先于人口（用户打的是全名时，精确的那个更可能是想要的） */
+  const raw = [
+    { name: "上海", admin1: "云南", population: null },
+    { name: "上海", admin1: "上海市", population: 24874500 }
+  ];
+  eq("排序把人口大的放前面", A.rankPlaces(raw, "上海").primary[0].admin1, "上海市");
+}
+
+/* ----------------------------------------------------- 定位相关 URL 构造 */
+{
+  ok("IP 定位走 ipwho.is", A.HOSTS.IP.includes("ipwho.is"));
+  ok("反查地名走 bigdatacloud", A.HOSTS.RGEOC.includes("bigdatacloud"));
+}
+
 /* ------------------------------------------------------------------ 输出 */
 if (failures.length) {
   console.error("\n失败项：");
