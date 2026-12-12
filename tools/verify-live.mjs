@@ -1,0 +1,104 @@
+// 线上站点验证：对着已部署的 URL 跑一遍真实取数 + CSP 合规检查。
+// 运行：node tools/verify-live.mjs [url]
+//
+// 为什么需要这个脚本：本地验证时没有 CSP，而部署后 CSP 会真的拦截请求。
+// 「本地全绿」不等于「线上能用」—— 这个脚本就是为了补上这个缺口。
+
+import { createRequire } from "node:module";
+import { existsSync } from "node:fs";
+
+const require = createRequire(import.meta.url);
+const CANDIDATES = [
+  "D:/dev/projects/web/chronospatial/node_modules/playwright-core",
+  "D:/dev/projects/web/etherglobe/node_modules/playwright-core"
+];
+let playwright = null;
+for (const c of CANDIDATES) if (existsSync(c)) { playwright = require(c); break; }
+if (!playwright) {
+  console.error("找不到 playwright-core。");
+  process.exit(2);
+}
+
+const URL_UNDER_TEST = process.argv[2] || "https://airlens-3kv.pages.dev/";
+
+let pass = 0, fail = 0;
+const problems = [];
+const ok = (name, cond, detail = "") => { if (cond) pass++; else { fail++; problems.push(name + (detail ? "\n    " + detail : "")); } };
+
+const browser = await playwright.chromium.launch({ channel: "msedge", headless: true });
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: "zh-CN", timezoneId: "Asia/Shanghai" });
+const page = await ctx.newPage();
+
+const cspViolations = [];
+const pageErrors = [];
+const consoleErrors = [];
+page.on("console", (m) => {
+  const t = m.text();
+  if (m.type() === "error") {
+    if (/Content Security Policy/i.test(t)) cspViolations.push(t);
+    else consoleErrors.push(t);
+  }
+});
+page.on("pageerror", (e) => pageErrors.push(e.message));
+
+await page.goto(URL_UNDER_TEST, { waitUntil: "domcontentloaded", timeout: 45000 });
+await page.waitForSelector(".hero .num", { timeout: 45000 });
+await page.waitForTimeout(1500);
+
+const r = await page.evaluate(() => {
+  const txt = (s) => (document.querySelector(s) || {}).textContent || "";
+  return {
+    big: parseInt(txt(".hero .num").replace(/[^\d]/g, ""), 10),
+    level: txt(".numlab b"),
+    city: txt(".cityline h1"),
+    trust: txt(".trust"),
+    cards: document.querySelectorAll(".pol").length,
+    paths: document.querySelectorAll("#chart path").length,
+    chartOk: !/NaN|undefined/.test(document.querySelector("#chart").innerHTML),
+    overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    hasAbout: !!document.querySelector("#about"),
+    aboutMentions: /HJ 633—2026/.test(document.querySelector("#about")?.textContent || ""),
+    brandOk: document.title.includes("AirLens")
+  };
+});
+
+ok("页面标题正确", r.brandOk);
+ok("渲染出城市与 AQI", r.city.length > 0 && Number.isInteger(r.big), `${r.city} / ${r.big}`);
+ok("等级文案合法", ["优", "良", "轻度污染", "中度污染", "重度污染", "严重污染"].includes(r.level), r.level);
+ok("六项污染物齐全", r.cards === 6, String(r.cards));
+ok("趋势图三条 path 已绘制", r.paths >= 3, String(r.paths));
+ok("图表无 NaN", r.chartOk);
+ok("方法与局限章节存在", r.hasAbout && r.aboutMentions);
+ok("无横向溢出", r.overflowX === 0, String(r.overflowX));
+
+/* CSP 关键项：这三条如果被拦，说明 connect-src 写错了一个字 */
+ok("无 CSP 违规", cspViolations.length === 0, cspViolations.join(" | "));
+ok("无页面 JS 异常", pageErrors.length === 0, pageErrors.join(" | "));
+const realConsole = consoleErrors.filter((t) => !/favicon|Failed to load resource/i.test(t));
+ok("无 console.error", realConsole.length === 0, realConsole.join(" | "));
+
+/* 搜索是一次跨域请求，CSP 最容易在这里暴露问题 */
+await page.fill("#q", "上海");
+await page.waitForSelector("#sugg.on div[data-i]", { timeout: 20000 });
+const suggCount = await page.evaluate(() => document.querySelectorAll("#sugg div[data-i]").length);
+ok("CSP 下城市搜索可用", suggCount > 0, String(suggCount));
+await page.locator("#sugg div[data-i]").first().click();
+await page.waitForSelector(".hero .num", { timeout: 45000 });
+await page.waitForTimeout(800);
+const after = await page.evaluate(() => ({
+  city: document.querySelector(".cityline h1").textContent.trim(),
+  big: parseInt(document.querySelector(".hero .num").textContent.replace(/[^\d]/g, ""), 10)
+}));
+ok("切换城市后仍能取数（CSP 未拦 air-quality 域）",
+  /上海/.test(after.city) && Number.isInteger(after.big), `${after.city} / ${after.big}`);
+
+ok("切换城市后仍无 CSP 违规", cspViolations.length === 0, cspViolations.join(" | "));
+
+await browser.close();
+
+if (problems.length) {
+  console.error("\n问题：");
+  for (const p of problems) console.error("  ✗ " + p);
+}
+console.log(`\n${fail} 失败 / ${pass + fail} 项  （${URL_UNDER_TEST}）`);
+process.exit(fail ? 1 : 0);

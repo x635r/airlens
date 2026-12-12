@@ -3,7 +3,10 @@
 > 把 CAMS 模型值、地面监测站与 HJ 633—2026 国标算法放在同一张表里对照 ——
 > 看清模型值和实测到底差多少，而不是只给一个好看的 AQI。
 
-**线上**：https://airlens.pages.dev
+**线上**：https://airlens-3kv.pages.dev
+
+> 为什么不是 `airlens.pages.dev`：该子域名已被他人占用（301 跳转到 `airlens.cloud`），
+> Cloudflare 因此给我的项目分配了 `airlens-3kv` 作为子域名。
 
 ---
 
@@ -92,15 +95,23 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/serve.ps1 -Port 8099
 
 # 部署（先 dry-run 看会传哪些文件）
 python -I tools/deploy.py --dry-run
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1 -Deploy
+python -I tools/deploy.py
+
+# 部署后验证线上（CSP 生效后必须有这一步，本地全绿不等于线上能用）
+node tools/verify-live.mjs
 ```
+
+**部署方式说明**：`tools/deploy.py` 会 staging 出干净的 `dist/` 再用 `npx wrangler pages deploy` 推。
+不用 Pages 直传 API，是因为实测它会把 `_headers` 当普通静态文件上传 —— 文件能访问但响应头规则不生效。
+`--direct` 保留了这条退路，代价是没有 CSP 等安全头。
 
 单独跑某一项：
 
 ```bash
 node tools/check.mjs            # 静态约束
 node tools/test-engine.mjs      # 计算引擎
-node tools/verify-browser.mjs   # 浏览器端（真实取数）
+node tools/verify-browser.mjs   # 浏览器端（本地起服务 + 真实取数）
+node tools/verify-live.mjs      # 线上站点（已部署 URL + CSP 合规）
 ```
 
 ---
@@ -163,12 +174,13 @@ airlens/
 │   ├── UPSTREAM-AUDIT.md     私有接口调研与合规结论
 │   └── screenshot-*.png
 ├── tools/
-│   ├── build.ps1         验证入口（可带 -Browser / -Deploy）
+│   ├── build.ps1         验证入口（可带 -Browser / -Shots / -Deploy）
 │   ├── serve.ps1         本地预览
 │   ├── check.mjs         静态约束检查
 │   ├── test-engine.mjs   引擎单元测试（65 项）
 │   ├── verify-browser.mjs 真实浏览器验证（42 项）
-│   └── deploy.py         Cloudflare Pages 直传
+│   ├── verify-live.mjs   线上站点验证（14 项，含 CSP）
+│   └── deploy.py         Cloudflare Pages 部署（staging + wrangler）
 ├── AGENTS.md
 └── HANDOFF.md
 ```

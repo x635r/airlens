@@ -62,6 +62,9 @@ desktop.ini
 release.keystore
 
 # ---------- 本项目特有 ----------
+# 部署 staging 目录（tools/deploy.py 每次重建）
+dist/
+
 # 研究包解压产物。国标转录已提炼进 docs/AQI-STANDARD.md，
 # APK 与反编译全量产物（106 MB）不应进入本仓库。
 research-extract/

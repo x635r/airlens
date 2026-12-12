@@ -8,6 +8,9 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1 -Browser
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1 -Deploy
+#
+# 注意 -Deploy 只是转发到 tools/deploy.py（staging + wrangler）。
+# 部署后务必再跑 node tools/verify-live.mjs —— CSP 只在线上生效。
 
 param(
     [switch]$Browser,   # 额外跑真实浏览器验证（需要 Edge，约 40 秒 + 若干上游请求）
@@ -17,6 +20,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# node/python 把 UTF-8 写到 stdout，而本机控制台默认代码页是 936（GBK），
+# 不设这一行，所有中文输出都会是「澶辫触」这样的乱码。
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $projectRoot
 try {

@@ -19,7 +19,8 @@
 | 同上加 `-Browser` | 真实浏览器取数验证（约 40 秒） |
 | 同上加 `-Browser -Shots` | 同时刷新 `docs/screenshot-*.png` |
 | `powershell ... -File tools/serve.ps1 -Port 8099` | 本地预览（**必须起服务，不能双击 index.html**） |
-| `python -I tools/deploy.py --dry-run` / `build.ps1 -Deploy` | Cloudflare Pages 直传 |
+| `python -I tools/deploy.py --dry-run` / `python -I tools/deploy.py` | 部署 Cloudflare Pages（staging + wrangler） |
+| `node tools/verify-live.mjs` | 部署后验证线上（CSP 下真实取数） |
 
 ## 技术栈与目录
 
@@ -41,6 +42,8 @@
 | 双击 index.html 一直「加载失败」 | `file://` 下 fetch 被 CORS 拦 | 跑 `tools/serve.ps1` |
 | `build.ps1` 输出中文乱码 + 语法报错 | 缺 UTF-8 BOM，PowerShell 5.1 按 GBK 读 | 用 `python -I -c` 补 BOM，或从本文件所在目录复制已有 BOM 文件 |
 | 浏览器验证报找不到 playwright-core | 本机无外网装不了依赖 | 从 `D:/dev/projects/web/chronospatial/node_modules` 复用（脚本已内置路径） |
+| `build.ps1` 输出中文全是「澶辫触」 | node 写 UTF-8，PowerShell 控制台默认代码页 936 | 脚本里已加 `[Console]::OutputEncoding = [Text.Encoding]::UTF8` |
+| 部署后 `_headers` 里写的 CSP 不生效 | Pages **直传 API** 把 `_headers` 当普通静态文件 | 必须走 `npx wrangler pages deploy`；`tools/deploy.py` 已改成 staging + wrangler |
 
 ## 跨项目依赖
 
