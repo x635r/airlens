@@ -189,28 +189,36 @@ GET https://ipwho.is/
 
 `ipapi.co` 实测 429 限流，未采用。`get.geojs.io` 可用但字段为字符串，未采用。
 
-### 9.2 BigDataCloud reverse-geocode-client — ✅ 用于坐标转地名
+### 9.2 OSM Nominatim — ⚠️ 只用于浏览器精确定位
 
 ```
-GET https://api.bigdatacloud.net/data/reverse-geocode-client
-    ?latitude=31.2304&longitude=121.4737&localityLanguage=zh
+GET https://nominatim.openstreetmap.org/reverse
+    ?lat=31.2304&lon=121.4737&format=jsonv2&accept-language=zh-CN&zoom=10
 ```
 
 | 项 | 实测 |
 |---|---|
-| 鉴权 | 无需 key（客户端端点） |
+| 鉴权 | 无需 key |
 | CORS | `access-control-allow-origin: *` |
-| 中文本地化 | 中国大陆返回「上海市」「北京市」；港澳台/海外返回当地语言 |
+| 中文 | 简体优先，但海外地名偶尔给「纽约;紐約」这种繁简并列（取分号前一半） |
+| 限速 | 条款要求 ≤1 次/秒，必须标明来源 |
 
-五个探针实测：
+**为什么只用在「浏览器精确定位」路径**：实测它对「城市」的判定不稳 ——
 
-| 坐标 | `city` | `locality` | `principalSubdivision` |
-| --- | --- | --- | --- |
-| 上海 | 上海市 | 黃浦區 | 上海市 |
-| 北京 | 北京市 | 東城區 | 北京市 |
-| 香港 | 香港 | 油尖旺區 | （空） |
-| 纽约 | 纽约 | 曼哈頓 | 纽约州 |
-| 东京 | 東京都 | 杉並區 | 東京都 |
+| 坐标 | 期望 | Nominatim 实际 |
+| --- | --- | --- |
+| 北京 | 北京市 | 东城区（区） |
+| 成都 | 成都市 | 青羊区（区） |
+| 伦敦 | London | City of Westminster（自治市） |
+| 纽约 | 纽约 | 纽约;紐約（繁简并列） |
 
-**注意返回的是繁体**（黃浦區、東京都）—— 这是该服务中文语言包的特性，不是 bug。
-强行做繁简转换会引入新的错误面（地名转错比显示繁体更糟），故保留原样。
+所以 IP 定位路径不用它，改用 **Open-Meteo Geocoding 正搜**（`ipwho.is` 给城市名 → 正搜拿规范中文名与坐标），
+精度更好且复用已白名单的域。Nominatim 只在用户主动点「用精确定位」后反查一次，符合其限速条款。
+
+### 9.3 已排除：BigDataCloud
+
+`api.bigdatacloud.net/data/reverse-geocode-client` 实测会 **302 到 `api-bdc.io`**，
+而那个域不在（也不该在）CSP 白名单里；直连 `api.bigdatacloud.net` 又返回 404。
+一个会重定向到未预期域名的接口不适合放进 CSP 白名单，因此换掉。
+
+这条只有线上验证能发现 —— 本地无 CSP 时 302 是透明的。

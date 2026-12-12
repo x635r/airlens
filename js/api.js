@@ -16,10 +16,13 @@
   var WX_HOST = "https://api.open-meteo.com";
   var GEO_HOST = "https://geocoding-api.open-meteo.com";
   var WAQI_HOST = "https://api.waqi.info";
-  /* 定位用的两家：ipwho.is 给「IP 大致在哪」，BigDataCloud 把坐标翻成地名。
-     都免 key、CORS 开放，且不依赖浏览器权限弹窗。 */
+  /* 定位用的两家：ipwho.is 给「IP 大致在哪」，Nominatim 只在浏览器精确定位后反查地名。
+     都免 key、CORS 开放。
+     为什么不用 BigDataCloud：它的 reverse-geocode-client 端点实测会 302 到
+     api-bdc.io，而那个域也被 CSP 拦；且 api.bigdatacloud.net 直连返回 404。
+     一个会重定向到未预期域名的接口不适合放进 CSP 白名单。 */
   var IP_HOST = "https://ipwho.is";
-  var RGEOC_HOST = "https://api.bigdatacloud.net";
+  var RGEOC_HOST = "https://nominatim.openstreetmap.org";
 
   var AQ_FIELDS = "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,us_aqi,european_aqi";
   var WX_FIELDS = "temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation,uv_index";
@@ -133,13 +136,21 @@
   function rankPlaces(list, query) {
     var q = String(query || "").trim().toLowerCase();
     var sorted = list.slice().sort(function (a, b) {
+      /* 人口是**第一判据**，不是补充判据。
+         曾经把「名称精确匹配」放在人口前面，结果搜 "Chengdu" 时
+         「Chengdu · 江西」（同名小村，精确匹配、人口 null）排在
+         「成都 · 四川 · 2093 万人」（不精确匹配）前面 —— 用户会被带到江西。
+         地理检索里「有多少人住在这里」比「字符串像不像」可靠得多：
+         一个 2000 万人的城市不可能因为拼写差异就排在几十户的村子后面。 */
+      var ap = a.population || 0, bp = b.population || 0;
+      if (ap !== bp) return bp - ap;
+
+      /* 人口相同（通常都是 null）时，才看名称匹配度 */
       var an = String(a.name || "").toLowerCase(), bn = String(b.name || "").toLowerCase();
       var aExact = an === q ? 1 : 0, bExact = bn === q ? 1 : 0;
       if (aExact !== bExact) return bExact - aExact;
 
-      var ap = a.population || 0, bp = b.population || 0;
-      if (ap !== bp) return bp - ap;
-
+      /* 最后看是不是「省名 === 地名」（直辖市） */
       var aProv = String(a.admin1 || "").toLowerCase() === an ? 1 : 0;
       var bProv = String(b.admin1 || "").toLowerCase() === bn ? 1 : 0;
       return bProv - aProv;
@@ -160,17 +171,23 @@
   }
 
   /* --------------------------------------------------------------- 定位
-     目标：打开页面时不再是硬编码的北京，而是访问者所在位置。
-     两段式，按可靠性从高到低尝试，任何一步失败都静默降级：
+     目标：打开页面时不再是硬编码的北京，而是访客所在位置。
 
-       1. 浏览器定位（navigator.geolocation）—— 最准，但会弹权限框，
-          且必须由用户手势或已授权过才会立即返回。首次访问时大概率被拒。
-       2. IP 定位（ipwho.is）—— 无需权限，精度到城市级，足够用来选默认城市。
-       3. 都不行 → 保持页面已有的「上次访问」或内置默认值。
+     两条路径，都不弹浏览器权限框：
 
-     为什么不只用浏览器定位：Chrome 对无手势的自动请求会直接拒绝/超时，
-     用户看到的是一个需要点「允许」的弹窗 —— 为了选个默认城市不值得。
-     所以先试 IP（静默、快），只有 IP 失败或明显不准时才升级到浏览器定位。 */
+     A. IP 定位（默认路径，静默）
+        1. ipwho.is 给出 IP 大致位置（城市级）与城市名（可能是英文）
+        2. 用这个名字去 **已有的** Open-Meteo Geocoding 正搜一次
+           —— 拿到准确的中文名与规范坐标，同时复用人口排序/折叠逻辑
+        全程只用已白名单内的两个域，不引入新依赖。
+
+     B. 浏览器精确定位（用户主动点按钮）
+        navigator.geolocation 拿坐标 → Nominatim 反查地名。
+        只在用户点击时调用，符合 Nominatim「每秒 ≤1 次」的条款。
+
+     为什么不把 Nominatim 也用在 A 路径：实测它对「城市」的判定不稳 ——
+     北京返回「东城区」、成都返回「青羊区」、伦敦返回「City of Westminster」，
+     都是区县不是城市。用 Geocoding 正搜反而更准（「成都」→「成都市」）。 */
 
   function geoByIp() {
     return getJSON(IP_HOST + "/", 6000).then(function (d) {
@@ -188,6 +205,31 @@
     }).catch(function () { return null; });
   }
 
+  /* 把 IP 给的城市名换成规范的中文地名与坐标。
+     Geocoding 现在会按人口排序并折叠同名小地名，所以取第一条基本就是用户要的城市。
+     失败时返回 null，调用方退回用 IP 原始坐标。 */
+  function resolveCityName(name, countryCode) {
+    if (!name) return Promise.resolve(null);
+    return searchPlaces(name).then(function (res) {
+      var list = (res && res.primary) || [];
+      if (!list.length) return null;
+      /* 直接取第一条。不要按 country_code 过滤后再取第一个：
+         实测搜 "Chengdu" 时第 1 条是「成都 · 四川 · 2093 万人」（正确），
+         第 2 条是「Chengdu · 江西」的同名小村，按国家过滤会先撞上第 2 条。 */
+      var pick = list[0];
+      var cc = String(countryCode || "").toUpperCase();
+      /* 第一候选国家都对不上、又没有人口数据 → 说明搜串了，宁可不用 */
+      if (cc && String(pick.country_code || "").toUpperCase() !== cc && !pick.population) return null;
+      return {
+        city: pick.name,
+        admin: [pick.admin1, pick.country].filter(Boolean).join(" · "),
+        lat: pick.latitude,
+        lon: pick.longitude,
+        population: pick.population || 0
+      };
+    }).catch(function () { return null; });
+  }
+
   /* 浏览器定位。只在用户主动点击时调用（避免首屏弹权限框）。 */
   function geoByBrowser(timeoutMs) {
     if (!navigator.geolocation) return Promise.reject(new Error("浏览器不支持定位"));
@@ -200,32 +242,28 @@
     });
   }
 
-  /* 坐标 → 地名。用于 IP/浏览器定位后知道该显示什么城市名。
-     失败时返回 null，调用方就用「我的位置」这种中性措辞。
-
-     特别注意：BigDataCloud 的 localityLanguage=zh 对港澳台/海外返回的仍是
-     当地语言名（"Los Angeles"），只有中国大陆返回中文（"上海市"）。
-     这是它的正常行为，不是 bug —— 强行翻译地名反而容易出错。 */
+  /* 坐标 → 地名。**只用于浏览器精确定位**（用户主动触发，一次）。
+     取 address 里层级最合适的城市字段；Nominatim 对中国的 city 常给「区」，
+     所以用 state 兜底（直辖市的 state 就是城市名）。 */
   function reverseGeocode(lat, lon) {
-    var url = RGEOC_HOST + "/data/reverse-geocode-client?latitude=" + lat +
-      "&longitude=" + lon + "&localityLanguage=zh";
-    return getJSON(url, 6000).then(function (d) {
-      if (!d) return null;
-      /* city 是地级市，locality 是区县。用 city 做默认城市名（更符合「我在哪个城市」），
-         直辖市时 city 与 principalSubdivision 相同，正好。 */
-      var city = (d.city || "").trim() ||
-                 (d.locality || "").trim() ||
-                 (d.principalSubdivision || "").trim();
-      var region = (d.principalSubdivision || "").trim();
-      /* 直辖市的 region 与 city 相同，拼起来是「上海市 · 上海市」，去重 */
-      var admin = [region === city ? "" : region, d.countryName || ""]
+    var url = RGEOC_HOST + "/reverse?lat=" + lat + "&lon=" + lon +
+      "&format=jsonv2&accept-language=zh-CN&zoom=10";
+    return getJSON(url, 8000).then(function (d) {
+      if (!d || !d.address) return null;
+      var a = d.address;
+      /* Nominatim 的中文偶尔给「纽约;紐約」这种繁简并列，取分号前那半 */
+      var clean = function (s) { return String(s || "").split(";")[0].trim(); };
+      var city = clean(a.city) || clean(a.town) || clean(a.municipality) || clean(a.county) || clean(a.state);
+      var region = clean(a.state);
+      var country = clean(a.country);
+      var admin = [region && region !== city ? region : "", country]
         .filter(Boolean).join(" · ");
       return {
         city: city,
         region: region,
         admin: admin,
-        country: d.countryName || "",
-        countryCode: d.countryCode || ""
+        country: country,
+        countryCode: String(a.country_code || "").toUpperCase()
       };
     }).catch(function () { return null; });
   }
@@ -235,6 +273,7 @@
     fetchAir: fetchAir, fetchWeather: fetchWeather, fetchWaqi: fetchWaqi, searchPlaces: searchPlaces,
     fetchAirMany: fetchAirMany, rankPlaces: rankPlaces,
     geoByIp: geoByIp, geoByBrowser: geoByBrowser, reverseGeocode: reverseGeocode,
+    resolveCityName: resolveCityName,
     HOSTS: { AQ: AQ_HOST, WX: WX_HOST, GEO: GEO_HOST, WAQI: WAQI_HOST, IP: IP_HOST, RGEOC: RGEOC_HOST }
   };
 

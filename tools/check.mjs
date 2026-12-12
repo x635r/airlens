@@ -34,7 +34,7 @@ const ALLOWED_HOSTS = new Set([
   "geocoding-api.open-meteo.com",
   "api.waqi.info",
   "ipwho.is",
-  "api.bigdatacloud.net",
+  "nominatim.openstreetmap.org",
   "aqicn.org"
 ]);
 

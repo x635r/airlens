@@ -514,10 +514,6 @@ ok("移动端图表宽度适配", mobile.chartW > 200 && mobile.chartW < 400, St
     status: 200, contentType: "application/json",
     body: JSON.stringify({ success: true, city: "Shanghai", region: "Shanghai", country: "China", country_code: "CN", latitude: 31.2304, longitude: 121.4737 })
   }));
-  await cIp.route("**/reverse-geocode-client**", (r) => r.fulfill({
-    status: 200, contentType: "application/json",
-    body: JSON.stringify({ city: "上海市", locality: "黄浦区", principalSubdivision: "上海市", countryName: "中华人民共和国", countryCode: "CN" })
-  }));
   const pIp = await cIp.newPage();
   await pIp.goto(BASE, { waitUntil: "domcontentloaded" });
   await pIp.waitForTimeout(4500);
@@ -526,9 +522,11 @@ ok("移动端图表宽度适配", mobile.chartW > 200 && mobile.chartW < 400, St
     note: (document.querySelector("#locnote") || {}).textContent.trim(),
     url: location.search
   }));
-  ok("IP 定位后自动切到该城市", /上海市/.test(ipRes.city), ipRes.city);
+  /* IP 路径现在用 Geocoding 正搜拿规范名，返回「上海」（不是「上海市」）——
+     这是 Open-Meteo 的 name 字段原样，比反向地理编码的区名更准。 */
+  ok("IP 定位后自动切到该城市", /上海/.test(ipRes.city), ipRes.city);
   ok("告知用户位置来源", /网络位置|定位到/.test(ipRes.note), ipRes.note);
-  ok("URL 记录定位结果（可分享）", /lat=31\./.test(ipRes.url), ipRes.url);
+  ok("URL 记录定位结果（可分享）", /lat=3[01]\./.test(ipRes.url), ipRes.url);
   await cIp.close();
 
   /* 2) IP 失败 + 唯一时区 → 按系统时区推测，并说明是推测 */

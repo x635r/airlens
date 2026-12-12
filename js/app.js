@@ -1194,18 +1194,20 @@
     });
   }
 
+  /* IP 定位落地：用 IP 给的城市名去 Geocoding 正搜一次，拿规范中文名 + 更准的坐标。
+     正搜失败才退回 IP 的原始坐标与名字 —— 宁可名字是英文，也不要瞎猜一个区名。 */
   function applyIpLocation(ip) {
     lsSet(LS.located, "1");
     var far = Math.abs(ip.lat - state.lat) > 0.5 || Math.abs(ip.lon - state.lon) > 0.5;
     if (!far) return null;
-    return A.reverseGeocode(ip.lat, ip.lon).then(function (name) {
-      var city = (name && name.city) || ip.city || "我的位置";
-      /* 反向地理编码的 admin 已处理「直辖市不重复」，优先用它；
-         拿不到才退回 IP 服务给的英文 region/country。 */
-      var admin = (name && name.admin) ||
+    return A.resolveCityName(ip.city, ip.countryCode).then(function (hit) {
+      var lat = hit ? hit.lat : ip.lat;
+      var lon = hit ? hit.lon : ip.lon;
+      var city = (hit && hit.city) || ip.city || "我的位置";
+      var admin = (hit && hit.admin) ||
                   [ip.region, ip.country].filter(Boolean).join(" · ");
       state.locSource = "ip";
-      goTo(ip.lat, ip.lon, city, admin);
+      goTo(lat, lon, city, admin);
       showLocNote("已按网络位置定位到 " + city + "，可搜索或收藏切换");
     });
   }

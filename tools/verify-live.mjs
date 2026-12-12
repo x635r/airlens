@@ -119,6 +119,39 @@ ok("切换城市后仍能取数（CSP 未拦 air-quality 域）",
 
 ok("切换城市后仍无 CSP 违规", cspViolations.length === 0, cspViolations.join(" | "));
 
+/* 搜索同名地点的折叠 —— 线上 CSP 下 geocoding 域必须放行 */
+await page.fill("#q", "上海");
+await page.waitForSelector("#sugg.on div[data-i]", { timeout: 20000 });
+await page.waitForTimeout(600);
+const sugg = await page.evaluate(() => {
+  const all = [...document.querySelectorAll("#sugg div[data-i]")];
+  return {
+    visible: all.filter((d) => d.style.display !== "none").map((d) => d.textContent.replace(/\s+/g, " ").trim()),
+    hidden: all.filter((d) => d.style.display === "none").length,
+    more: (document.querySelector(".sugg-more") || {}).textContent?.replace(/\s+/g, " ").trim() || ""
+  };
+});
+ok("线上「上海」主结果只有 1 条且带人口",
+  sugg.visible.length === 1 && /上海市/.test(sugg.visible[0]) && /万人/.test(sugg.visible[0]),
+  JSON.stringify(sugg.visible));
+ok("线上同名小村被折叠且有展开入口",
+  sugg.hidden >= 1 && /另有.*同名地点/.test(sugg.more),
+  `hidden=${sugg.hidden} more=${sugg.more}`);
+
+/* IP 定位：线上真实环境跑一遍（本机出口可能在海外，只验证「结果合理且告知来源」） */
+const loc = await page.evaluate(() => ({
+  hasLocBtn: !!document.querySelector("#locbtn"),
+  note: (document.querySelector("#locnote") || {}).textContent.trim(),
+  city: (document.querySelector(".cityline h1") || {}).textContent.trim(),
+  tz: [...document.querySelectorAll(".metric")].map((m) => m.textContent).find((t) => /时区/.test(t)) || ""
+}));
+ok("线上有「用精确定位」按钮", loc.hasLocBtn);
+ok("线上城市名非空", loc.city.length > 0, loc.city);
+ok("线上时区显示 IANA 名", /[A-Za-z]+\/[A-Za-z_]+/.test(loc.tz), loc.tz);
+/* 定位提示要么说定位成功、要么说没能定位 —— 不能既没提示又停在写死的位置 */
+ok("线上对位置来源有明确交代或无定位尝试",
+  loc.note === "" || /定位|推测|没能/.test(loc.note), loc.note);
+
 await browser.close();
 
 if (problems.length) {

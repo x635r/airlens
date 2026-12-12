@@ -250,18 +250,43 @@ eq("CN 色带 7 个刻度（0 到 500）", E.ACTION_LEVELS.cn.ticks, [0, 50, 100
   eq("小地方不折叠", r.primary.length, 2);
 }
 {
-  /* 名称精确匹配优先于人口（用户打的是全名时，精确的那个更可能是想要的） */
+  /* 人口绝对优先于名称匹配。
+     这条曾经排错过：搜 "Chengdu" 时「Chengdu · 江西」（精确匹配、人口 null）
+     压过了「成都 · 四川 · 2093 万人」，用户被带到江西。
+     一个 2000 万人的城市不该因为拼写差异排在几十户的村子后面。 */
+  const raw = [
+    { name: "成都", admin1: "四川", country: "中国", population: 20937757 },
+    { name: "Chengdu", admin1: "江西", country: "中国", population: null },
+    { name: "成都", admin1: "江西", country: "中国", population: null },
+    { name: "成都", admin1: "四川", country: "中国", population: null },
+    { name: "Chengdun", admin1: "湖北", country: "中国", population: null }
+  ];
+  const r = A.rankPlaces(raw, "Chengdu");
+  eq("搜 Chengdu 首选成都而不是江西同名村", r.primary[0].admin1, "四川");
+  eq("首选名称规范为中文「成都」", r.primary[0].name, "成都");
+}
+{
+  /* 人口相同时才看名称精确匹配 */
+  const raw = [
+    { name: "Spring", admin1: "B", population: 100000 },
+    { name: "Springfield", admin1: "A", population: 100000 }
+  ];
+  eq("人口相同时名称精确匹配优先", A.rankPlaces(raw, "Springfield").primary[0].name, "Springfield");
+}
+{
   const raw = [
     { name: "上海", admin1: "云南", population: null },
     { name: "上海", admin1: "上海市", population: 24874500 }
   ];
-  eq("排序把人口大的放前面", A.rankPlaces(raw, "上海").primary[0].admin1, "上海市");
+  eq("人口大的放前面", A.rankPlaces(raw, "上海").primary[0].admin1, "上海市");
 }
 
 /* ----------------------------------------------------- 定位相关 URL 构造 */
 {
   ok("IP 定位走 ipwho.is", A.HOSTS.IP.includes("ipwho.is"));
-  ok("反查地名走 bigdatacloud", A.HOSTS.RGEOC.includes("bigdatacloud"));
+  ok("反查地名走 OSM Nominatim", A.HOSTS.RGEOC.includes("nominatim.openstreetmap.org"));
+  ok("不使用会 302 到未预期域的 bigdatacloud",
+    !Object.values(A.HOSTS).some(function (h) { return h.indexOf("bigdatacloud") >= 0; }));
 }
 
 /* ------------------------------------------------------------------ 输出 */
