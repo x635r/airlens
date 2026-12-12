@@ -575,11 +575,21 @@
   var THRESHOLD = { pm25: 60, pm10: 120, o3: 160 };
   var chartState = { field: "pm25", n: null, boundEl: null, resizeBound: false };
 
-  function niceMax(v) {
-    var p = Math.pow(10, Math.floor(Math.log10(Math.max(v, 1))));
-    var n = v / p;
-    var m = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10;
-    return m * p;
+  /* 把轴分成 parts 等份，每份取整到「好看」的步长，避免 13 / 38 / 169 这种刻度。
+     直接从 maxVal 算步长（而不是先 niceMax 再除），否则 26 会被顶到 80，
+     数据挤在底部三分之一，白浪费纵向空间。 */
+  function niceTicks(maxVal, parts) {
+    parts = parts || 4;
+    var raw = maxVal / parts;
+    var mag = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1e-6))));
+    var cands = [1, 2, 2.5, 5, 10];
+    var step = mag * 10;
+    for (var i = 0; i < cands.length; i++) {
+      if (cands[i] * mag >= raw) { step = cands[i] * mag; break; }
+    }
+    var ticks = [];
+    for (var k = 0; k <= parts; k++) ticks.push(step * k);
+    return { top: step * parts, ticks: ticks };
   }
 
   function drawChart() {
@@ -604,7 +614,8 @@
     var ni = nowIndex(n.hourly, n.ts);
     var maxRaw = 10;
     series.forEach(function (v) { if (v != null && v > maxRaw) maxRaw = v; });
-    var top = niceMax(maxRaw * 1.12);
+    var axis = niceTicks(maxRaw * 1.12, 4);
+    var top = axis.top;
 
     var x = function (i) { return PL + i / Math.max(1, times.length - 1) * (W - PL - PR); };
     var y = function (v) { return PT + (1 - v / top) * (H - PT - PB); };
@@ -623,7 +634,7 @@
         " L" + areaPts[areaPts.length - 1][0] + " " + (H - PB) + " Z";
     }
 
-    var ticks = [0, 0.25, 0.5, 0.75, 1].map(function (f) { return top * f; });
+    var ticks = axis.ticks;
     var step = Math.max(1, Math.ceil(times.length / (W < 520 ? 4 : 7)));
     var labels = [];
     for (var i = 0; i < times.length; i += step) {
@@ -643,7 +654,7 @@
       ticks.map(function (t) {
         var yy = y(t).toFixed(1);
         return '<line x1="' + PL + '" y1="' + yy + '" x2="' + (W - PR) + '" y2="' + yy + '" stroke="#F0EEE8" stroke-width="1"/>' +
-          '<text x="' + (PL - 9) + '" y="' + (Number(yy) + 3.5).toFixed(1) +
+          '<text class="ytick" x="' + (PL - 9) + '" y="' + (Number(yy) + 3.5).toFixed(1) +
           '" text-anchor="end" font-size="10" fill="#8E8E96" font-family="ui-monospace,monospace">' + Math.round(t) + "</text>";
       }).join("") +
       '<line x1="' + x(ni).toFixed(1) + '" y1="' + PT + '" x2="' + x(ni).toFixed(1) + '" y2="' + (H - PB) +

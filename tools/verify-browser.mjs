@@ -121,6 +121,14 @@ eq("六项污染物卡片齐全", audit.cards, 6);
 ok("首要污染物最多两张卡被标记", audit.primaryMarked <= 2, String(audit.primaryMarked));
 ok("趋势图有面积+历史+预报三条 path", audit.paths >= 3, String(audit.paths));
 ok("图表 SVG 里没有 NaN/undefined", !audit.chartHasNaN);
+/* Y 轴刻度必须是整数：原实现用 top×0.25 之类比例，会得到 13/38/169 这种值，
+   既难读又让网格看起来像随手画的。 */
+const yTicks = await page.evaluate(() =>
+  [...document.querySelectorAll("#chart text.ytick")].map((t) => t.textContent.trim()));
+ok("Y 轴刻度全为整数", yTicks.every((t) => /^\d+$/.test(t)), yTicks.join(","));
+ok("Y 轴刻度递增且不含重复", yTicks.length >= 3 &&
+  new Set(yTicks).size === yTicks.length &&
+  yTicks.map(Number).every((v, i, a) => i === 0 || v > a[i - 1]), yTicks.join(","));
 ok("色带指针位置已设置", /%$/.test(audit.pinLeft), audit.pinLeft);
 eq("1440 宽无横向溢出", audit.overflowX, 0);
 
