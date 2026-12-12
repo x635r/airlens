@@ -75,7 +75,16 @@ for (const id of usedIds) {
 }
 
 /* 4. 样式与渲染的契约 --------------------------------------------------- */
-check("色带分段用 flex:1 等分（指针位置按 1/6 计算才成立）", /\.scalebar div\s*\{[^}]*flex:\s*1/.test(css));
+check("色带分段用 flex:1 等分（指针位置按 1/6 计算才成立）",
+  /\.scalebar\s*>\s*i\s*\{[^}]*flex:\s*1/.test(css));
+/* 这条是补上一个真实 bug 的教训：.scalebar div 的特异性高于 .scalepin，
+   把指针背景覆盖成透明（var(--c) 在 pin 上没有定义）。
+   现在色块用 <i>、指针用 <div>，选择器不再交叉，断言锁死这个结构。 */
+check("色块用 <i> 标签，避免 .scalebar div 覆盖指针样式",
+  !/\.scalebar\s+div\s*\{[^}]*background/.test(css));
+check("指针有显式背景色", /\.scalepin\s*\{[^}]*background:\s*var\(--ink\)/.test(css.replace(/\n\s*/g, " ")));
+check("气泡不依赖被 overflow:hidden 裁剪的父级（放在色带下方）",
+  /\.scalepin span\s*\{[^}]*top:\s*calc\(100%/.test(css.replace(/\n\s*/g, " ")));
 check("指数等宽数字（避免数字跳动）", /font-variant-numeric:\s*tabular-nums/.test(css));
 check("有 reduced-motion 降级", /prefers-reduced-motion/.test(css));
 check("有移动端断点", /@media \(max-width: 860px\)/.test(css));

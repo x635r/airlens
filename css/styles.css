@@ -90,6 +90,10 @@ aside {
 .fav:hover { background: #F6F5F0; }
 .fav.on { background: #F0EEE6; font-weight: 600; }
 .fav em { font-style: normal; margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--ink2); }
+.fav em .stale {
+  font-style: normal; font-size: 9px; color: var(--ink3);
+  margin-left: 2px; vertical-align: super;
+}
 .fav .x {
   color: var(--ink3); font-size: 14px; line-height: 1; padding: 0 2px;
   opacity: 0; transition: opacity .15s;
@@ -168,20 +172,25 @@ main { padding: 0 0 60px; min-width: 0; }
 .metric span { color: var(--ink2); }
 .metric b { font-family: var(--mono); font-weight: 600; text-align: right; }
 
-.scale { margin-top: 24px; }
+.scale { margin-top: 26px; }
+/* 气泡放在色带上方会与 select 的 hero 区域争夺空间，且在窄屏容易被裁。
+   改成放在下方、与刻度标签同一行：既不会越界，也不会和上方内容重叠。 */
+.scalewrap { position: relative; padding-bottom: 28px; }
 .scalebar { height: 9px; border-radius: 5px; display: flex; overflow: hidden; position: relative; }
-.scalebar div { flex: 1; background: var(--c); }
+.scalebar > i { flex: 1; background: var(--c); display: block; }
 .scalepin {
-  position: absolute; top: -3px; width: 2px; height: 15px; background: var(--ink); border-radius: 1px;
-  transition: left .55s cubic-bezier(.4, 0, .2, 1);
+  position: absolute; top: -4px; width: 2px; height: 17px; border-radius: 1px;
+  background: var(--ink); transition: left .55s cubic-bezier(.4, 0, .2, 1);
+  /* 不依赖 .scalebar > i 的规则：那条只给色块设 --c，pin 上没有该变量。 */
+  z-index: 2;
 }
 .scalepin span {
-  position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 6px;
+  position: absolute; top: calc(100% + 3px); left: 50%; transform: translateX(-50%);
   font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--ink); background: #fff;
-  border: 1px solid var(--line); border-radius: 5px; padding: 1px 7px; white-space: nowrap;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, .06);
+  border: 1px solid var(--line); border-radius: 5px; padding: 0 6px; line-height: 16px; white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .07);
 }
-.scalelab { display: flex; justify-content: space-between; margin-top: 6px; font-family: var(--mono); font-size: 10px; color: var(--ink3); }
+.scalelab { display: flex; justify-content: space-between; margin-top: 0; font-family: var(--mono); font-size: 10px; color: var(--ink3); }
 
 /* ------------------------------------------------------------------ 区块 */
 section { padding: 28px 40px; border-bottom: 1px solid var(--line); }

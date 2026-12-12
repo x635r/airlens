@@ -84,7 +84,35 @@ eq("O3 200 → 100", E.iaqi(200, E.HJ.o3), 100);
   eq("缺失项返回 null", [r.iaqi.pm10, r.iaqi.o3, r.iaqi.co], [null, null, null]);
   eq("缺失项不影响 AQI", r.aqi, 142);
   eq("缺失项不影响首要污染物", r.primary, ["pm25"]);
+  eq("valid 统计有效项数", r.valid, 1);
 }
+{
+  /* 全 null：aqi 仍是 0，但 valid === 0。
+     调用方必须用 valid 判断，否则会渲染成「0 · 优 · 绿色」——
+     把「没有数据」说成「空气极好」，这是本项目最不能犯的错。 */
+  const r = E.calcCN({ pm25: null, pm10: null, o3: null, no2: null, so2: null, co: null });
+  eq("全 null 时 valid 为 0", r.valid, 0);
+  eq("全 null 时 aqi 仍为 0（调用方必须看 valid）", r.aqi, 0);
+  eq("全 null 时无首要污染物", r.primary, []);
+}
+{
+  /* 负浓度（上游异常或传感器漂移）不能算出负 IAQI，也不能被当成有效数据推高 AQI */
+  const r = E.calcCN({ pm25: -5, pm10: -1, o3: 0, no2: 0, so2: 0, co: 0 });
+  eq("负浓度 IAQI 归零", r.iaqi.pm25, 0);
+  eq("负浓度不影响 AQI", r.aqi, 0);
+}
+
+/* ------------------------------------------------- 浮点误差不得多进一档（4.2.6）
+   这些点在数学上恰好是整数 IAQI，但浮点乘法会生出 7.000000000000001 这类尾巴。
+   直接 Math.ceil 会多进 1，与标准的「向上进位到整数」相悖。
+   实测 5007 个采样点里有 8 个受影响 —— 概率低但确实是错的。 */
+eq("PM2.5 4.9 精确 IAQI 7（不是 8）", E.iaqi(4.9, E.HJ.pm25), 7);
+eq("PM2.5 9.8 精确 IAQI 14（不是 15）", E.iaqi(9.8, E.HJ.pm25), 14);
+eq("PM2.5 16.1 精确 IAQI 23（不是 24）", E.iaqi(16.1, E.HJ.pm25), 23);
+eq("PM2.5 128.3 精确 IAQI 169（不是 170）", E.iaqi(128.3, E.HJ.pm25), 169);
+eq("PM2.5 135.3 精确 IAQI 179（不是 180）", E.iaqi(135.3, E.HJ.pm25), 179);
+ok("ceilIAQI 消掉浮点尾巴但保留真实小数",
+  E.ceilIAQI(7.000000000000001) === 7 && E.ceilIAQI(7.2) === 8 && E.ceilIAQI(7.0) === 7);
 {
   const r = E.calcCN({ pm25: 10, pm10: 20, o3: 30, no2: 20, so2: 5, co: 0.3 });
   ok("AQI ≤ 50 时无首要污染物", r.primary.length === 0 && r.aqi <= 50);
@@ -128,6 +156,12 @@ eq("超出分指数表 → null", E.epaInv(999, [[0, 0], [12, 50], [35.4, 100]])
   eq("stationRaw 保留站名", st.station, "上海");
   eq("stationRaw 缺 iaqi → null", E.stationRaw({}), null);
   eq("stationRaw 缺 pm25 分指数 → null", E.stationRaw({ iaqi: { pm10: { v: 40 } } }), null);
+}
+{
+  /* WAQI 用 -1 表示「无数据」，不是省略字段。不挡掉会逆推出负浓度。 */
+  eq("WAQI 分指数 -1 → null", E.stationRaw({ iaqi: { pm25: { v: -1 } } }), null);
+  eq("WAQI 分指数为 0 是有效值（清洁站）", E.stationRaw({ iaqi: { pm25: { v: 0 } } }).pm25, 0);
+  eq("WAQI 分指数 501 超出 EPA 表 → null", E.stationRaw({ iaqi: { pm25: { v: 501 } } }), null);
 }
 
 /* ------------------------------------------------------------ 等级划分 */

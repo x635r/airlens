@@ -84,11 +84,27 @@
     return getJSON(wxUrl(lat, lon), 12000).then(firstOf);
   }
 
+  /* WAQI 的失败有三种完全不同的原因，不能都静默成 null：
+       - 没 token            → 用户没配置
+       - token 无效 / 限流   → HTTP 4xx 或 status:"error"
+       - 该坐标附近无站      → status:"ok" 但 data 为空
+     返回 { data, reason }，让界面能说清到底哪一步出了问题。
+     reason: "no-token" | "http" | "no-station" | "bad-token" | null（成功） */
   function fetchWaqi(lat, lon, token) {
-    if (!token) return Promise.resolve(null);
+    if (!token) return Promise.resolve({ data: null, reason: "no-token" });
     return getJSON(waqiUrl(lat, lon, token), 10000).then(function (d) {
-      return d && d.status === "ok" ? d.data : null;
-    }).catch(function () { return null; });
+      if (!d) return { data: null, reason: "no-station" };
+      if (d.status === "ok" && d.data && typeof d.data === "object") {
+        return { data: d.data, reason: null };
+      }
+      /* WAQI 对无效 token 返回 "error" + 说明文字 */
+      var msg = String((d && d.data) || "").toLowerCase();
+      return { data: null, reason: /token|invalid|expired/.test(msg) ? "bad-token" : "no-station" };
+    }).catch(function (e) {
+      var m = String((e && e.message) || "");
+      if (/HTTP 40[13]/.test(m)) return { data: null, reason: "bad-token" };
+      return { data: null, reason: "http" };
+    });
   }
 
   function searchPlaces(q) {

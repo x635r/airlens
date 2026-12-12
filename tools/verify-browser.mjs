@@ -130,6 +130,47 @@ ok("Y 轴刻度递增且不含重复", yTicks.length >= 3 &&
   new Set(yTicks).size === yTicks.length &&
   yTicks.map(Number).every((v, i, a) => i === 0 || v > a[i - 1]), yTicks.join(","));
 ok("色带指针位置已设置", /%$/.test(audit.pinLeft), audit.pinLeft);
+
+/* 指针和数字气泡必须「真的看得见」。
+   之前只断言 style.left 有值，结果漏掉两个 CSS bug：
+     - .scalebar div{background:var(--c)} 特异性高于 .scalepin，把指针涂成透明
+     - overflow:hidden + 气泡定位在色带上方 → 被整个裁掉
+   所以这里直接测计算样式与几何位置，不复用实现逻辑。 */
+const pinVis = await page.evaluate(() => {
+  const bar = document.querySelector(".scalebar");
+  const pin = document.querySelector("#pin");
+  const lab = pin && pin.querySelector("span");
+  if (!bar || !pin || !lab) return null;
+  const ps = getComputedStyle(pin), ls = getComputedStyle(lab);
+  const pr = pin.getBoundingClientRect(), lr = lab.getBoundingClientRect();
+  const br = bar.getBoundingClientRect();
+  return {
+    pinBg: ps.backgroundColor,
+    pinW: Math.round(pr.width),
+    pinH: Math.round(pr.height),
+    pinVisible: pr.width > 0 && pr.height > 0 &&
+      ps.backgroundColor !== "rgba(0, 0, 0, 0)" && ps.backgroundColor !== "transparent",
+    labText: lab.textContent.trim(),
+    labOpacity: ls.opacity,
+    labInside: lr.bottom <= br.top + 40 && lr.top >= br.top - 40,
+    labVisible: lr.width > 0 && lr.height > 0 && Number(ls.opacity) > 0,
+    segCount: bar.querySelectorAll("i").length
+  };
+});
+ok("指针有可见背景色（非透明）", pinVis && pinVis.pinVisible, JSON.stringify(pinVis));
+ok("指针有实际尺寸", pinVis && pinVis.pinW >= 2 && pinVis.pinH >= 10, JSON.stringify(pinVis));
+ok("数字气泡可见且有内容", pinVis && pinVis.labVisible && /^\d+$/.test(pinVis.labText), JSON.stringify(pinVis));
+ok("数字气泡未被裁出色带区域", pinVis && pinVis.labInside, JSON.stringify(pinVis));
+eq("色带分 6 段（指针不占段位）", pinVis && pinVis.segCount, 6);
+/* 气泡与刻度标签不能重叠（第一版把气泡放在色带上方被裁，第二版放下方又压住刻度） */
+const pinGap = await page.evaluate(() => {
+  const lab = document.querySelector("#pin span");
+  const ticks = document.querySelector(".scalelab");
+  if (!lab || !ticks) return null;
+  const lb = lab.getBoundingClientRect(), tb = ticks.getBoundingClientRect();
+  return Math.round(tb.top - lb.bottom);
+});
+ok("数字气泡与刻度标签不重叠", pinGap != null && pinGap >= 0, `间距 ${pinGap}px`);
 eq("1440 宽无横向溢出", audit.overflowX, 0);
 
 /* 时区正确性：meta 里的时间必须是北京当地的「今天或昨天」，不是浏览器时区的日期。
@@ -175,7 +216,7 @@ ok("欧洲标准标注来源", /欧洲 EAQI/.test(euView.tag), euView.tag);
    套用中国的 0/50/.../500 会让整个配色错位。 */
 const euAxis = await page.evaluate(() => ({
   ticks: [...document.querySelectorAll(".scalelab span")].map((s) => s.textContent),
-  segs: document.querySelectorAll(".scalebar div:not(.scalepin)").length
+  segs: document.querySelectorAll(".scalebar > i").length
 }));
 eq("欧洲标准色带刻度为 0–120", euAxis.ticks, ["0", "20", "40", "60", "80", "100", "120"]);
 eq("欧洲标准色带分 6 段", euAxis.segs, 6);
@@ -261,7 +302,8 @@ const london = await page.evaluate(() => ({
   staleWarn: /数据偏旧/.test(document.querySelector("#main").textContent)
 }));
 eq("伦敦城市名", london.city, "London");
-ok("伦敦时区标注为 UTC+0", /UTC\+0/.test(london.tz), london.tz);
+/* 时区标签用 IANA 名而不是 UTC+0 —— 前者能正确处理跨 DST 的 5 天窗口 */
+ok("伦敦时区显示 IANA 名", /Europe\/London/.test(london.tz), london.tz);
 ok("非北京城市不显示北京离线快照", !london.hasSnapshot);
 ok("数据新鲜度正常（无偏旧告警）", !london.staleWarn);
 
@@ -277,6 +319,128 @@ const mobile = await page.evaluate(() => ({
 eq("390 宽无横向溢出", mobile.overflowX, 0);
 ok("移动端污染物卡片改为 2 列", mobile.cols === 2, mobile.cols + " 列");
 ok("移动端图表宽度适配", mobile.chartW > 200 && mobile.chartW < 400, String(mobile.chartW));
+
+/* 降雨/无数据场景（用 route 拦截，不依赖真实上游是否有 null 网格） ---------------- */
+{
+  const page2 = await ctx.newPage();
+  await page2.route("**/air-quality-api.open-meteo.com/**", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      latitude: 0, longitude: 0, utc_offset_seconds: 0, timezone: "UTC",
+      current: {
+        time: Math.floor(Date.now() / 1000 / 3600) * 3600, pm10: null, pm2_5: null,
+        carbon_monoxide: null, nitrogen_dioxide: null, sulphur_dioxide: null,
+        ozone: null, us_aqi: null, european_aqi: null
+      },
+      hourly: { time: [], pm2_5: [], pm10: [], ozone: [] }
+    })
+  }));
+  await page2.goto(BASE, { waitUntil: "domcontentloaded" });
+  await page2.waitForSelector(".hero .num", { timeout: 30000 });
+  const empty = await page2.evaluate(() => ({
+    big: (document.querySelector(".hero .num") || {}).textContent.trim(),
+    level: (document.querySelector(".numlab b") || {}).textContent,
+    trust: (document.querySelector(".trust") || {}).textContent.trim(),
+    body: document.querySelector("#main").textContent
+  }));
+  eq("全 null 时大数字显示「—」而不是 0", empty.big, "—");
+  eq("全 null 时等级显示「无可用数据」而不是「优」", empty.level, "无可用数据");
+  ok("全 null 时有解释覆盖范围的说明", /海洋|极地|覆盖/.test(empty.body));
+  ok("全 null 时不给「优」这种正向结论", !/空气质量令人满意/.test(empty.body));
+  await page2.close();
+}
+
+/* 地面站读数为 0 时不能被当成「没有地面站」 ------------------------------ */
+{
+  const page3 = await ctx.newPage();
+  const now = Math.floor(Date.now() / 1000 / 3600) * 3600;
+  await page3.route("**/air-quality-api.open-meteo.com/**", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      latitude: 0, longitude: 0, utc_offset_seconds: 0, timezone: "UTC",
+      current: { time: now, pm10: 0, pm2_5: 0, carbon_monoxide: 50, nitrogen_dioxide: 0, sulphur_dioxide: 0, ozone: 0, us_aqi: 0, european_aqi: 0 },
+      hourly: { time: [now], pm2_5: [0], pm10: [0], ozone: [0] }
+    })
+  }));
+  await page3.route("**/api.waqi.info/**", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ status: "ok", data: { idx: 1, aqi: 0, iaqi: { pm25: { v: 0 } }, city: { name: "清洁站" }, time: { s: "2026-12-12 15:00:00" } } })
+  }));
+  await page3.addInitScript(() => { try { localStorage.setItem("airlens.waqi_token", "dummy"); } catch (e) {} });
+  await page3.goto(BASE, { waitUntil: "domcontentloaded" });
+  await page3.waitForSelector(".hero .num", { timeout: 30000 });
+  await page3.waitForTimeout(1200);
+  const zero = await page3.evaluate(() => ({
+    trust: (document.querySelector(".trust") || {}).textContent.trim(),
+    disc: document.querySelector(".disc") ? document.querySelector(".disc").textContent : ""
+  }));
+  ok("地面站读数为 0 时说「双源」而不是「单源」", /双源/.test(zero.trust), zero.trust);
+  ok("地面站读数为 0 时表格里显示站名", /清洁站/.test(zero.disc), zero.disc.slice(0, 120));
+  await page3.close();
+}
+
+/* DST 城市的时区渲染：用 IANA 名而非单值偏移 ---------------------------- */
+{
+  const page4 = await ctx.newPage();
+  await page4.goto(BASE + "?lat=40.7128&lon=-74.006&city=New%20York&admin=USA", { waitUntil: "domcontentloaded" });
+  await page4.waitForSelector(".hero .num", { timeout: 40000 });
+  const ny = await page4.evaluate(() => ({
+    tz: [...document.querySelectorAll(".metric")].map((m) => m.textContent).find((t) => /时区/.test(t)) || "",
+    meta: (document.querySelector(".cityline .meta") || {}).textContent || ""
+  }));
+  ok("纽约时区显示 IANA 名（可正确处理 DST）", /America\/New_York/.test(ny.tz), ny.tz);
+  ok("纽约时间格式正常", /\d+\/\d+ \d{2}:\d{2}/.test(ny.meta), ny.meta);
+  await page4.close();
+}
+
+/* WAQI 失败原因必须区分：token 没填 / token 无效 / 附近无站 / 网络失败 ------- */
+{
+  const now = Math.floor(Date.now() / 1000 / 3600) * 3600;
+  const airBody = JSON.stringify({
+    latitude: 0, longitude: 0, utc_offset_seconds: 0, timezone: "UTC",
+    current: { time: now, pm10: 50, pm2_5: 30, carbon_monoxide: 400, nitrogen_dioxide: 20, sulphur_dioxide: 3, ozone: 40, us_aqi: 90, european_aqi: 45 },
+    hourly: { time: [now], pm2_5: [30], pm10: [50], ozone: [40] }
+  });
+
+  async function waqiCase(label, handler, expectRe, seedToken) {
+    /* 每个 case 用独立 context：localStorage 是 per-origin 共享的，
+       同一个 context 下前一个 case 写的 token 会污染后一个。 */
+    const c2 = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: "zh-CN" });
+    if (seedToken) await c2.addInitScript((t) => { try { localStorage.setItem("airlens.waqi_token", t); } catch (e) {} }, seedToken);
+    const pg = await c2.newPage();
+    await pg.route("**/air-quality-api.open-meteo.com/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: airBody }));
+    if (handler) await pg.route("**/api.waqi.info/**", handler);
+    await pg.goto(BASE, { waitUntil: "domcontentloaded" });
+    await pg.waitForSelector(".hero .num", { timeout: 30000 });
+    await pg.waitForTimeout(1200);
+    const txt = await pg.evaluate(() => ({
+      src: document.querySelector("#srcpan").textContent,
+      disc: document.querySelector(".disc").textContent
+    }));
+    const hit = expectRe.test(txt.src) || expectRe.test(txt.disc);
+    ok(`WAQI ${label} → 提示准确`, hit, (txt.src + " | " + txt.disc).replace(/\s+/g, " ").slice(0, 200));
+    await c2.close();
+  }
+
+  /* 1) 没填 token */
+  await waqiCase("未配置 token", null, /未配置|需 token/);
+
+  /* 2) token 无效：WAQI 返回 status:error */
+  await waqiCase("token 无效（status:error）", (r) => r.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ status: "error", data: "Invalid token" })
+  }), /token 无效/, "bad");
+
+  /* 3) HTTP 401 */
+  await waqiCase("HTTP 401", (r) => r.fulfill({ status: 401, contentType: "application/json", body: "{}" }),
+    /token 无效/, "x");
+
+  /* 4) 附近无站：status ok 但 data 为空 */
+  await waqiCase("附近无站", (r) => r.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ status: "ok", data: null })
+  }), /附近无站|无覆盖/, "x");
+}
 
 /* 截图 ----------------------------------------------------------------- */
 if (WANT_SHOTS) {

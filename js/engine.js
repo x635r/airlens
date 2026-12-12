@@ -76,34 +76,49 @@
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
   /* 式(1)。4.2.6：结果向上进位取整数。
-     返回 null 表示无数据；超出表顶按最高档封顶（except SO₂ 由 def.top 指定 200）。 */
+     返回 null 表示无数据；超出表顶按最高档封顶（SO₂ 由 def.top 指定 200）。
+
+     为什么要先 Math.round(v*1e6) 再 ceil：
+     浮点乘法会在「数学上是整数」的地方生出极小尾巴。PM₂.₅ = 4.9 时精确值应为
+     (50-0)/(35-0)×4.9 = 7，实际算出 7.000000000000001，直接 ceil 得 8 ——
+     多进一档，违反 4.2.6「向上进位到整数」的本意（进位针对小数部分，不是针对浮点噪声）。
+     断点最多 3 位小数（35.4 / 150.4 / 500.4），6 位小数足以消掉噪声而不影响真实小数。
+     实测该现象只出现在 8 / 5007 个采样点上，不修的话用户几乎不可能发现。 */
+  function ceilIAQI(v) {
+    return Math.ceil(Math.round(v * 1e6) / 1e6);
+  }
+
   function iaqi(c, def) {
     if (c == null || isNaN(c)) return null;
+    if (c < 0) return 0;
     var bp = def.bp, ia = def.iaqi, last = bp.length - 1;
     if (c <= bp[0]) return ia[0];
     if (c > bp[last]) return def.top != null ? def.top : ia[last];
     for (var i = 0; i < last; i++) {
       if (c >= bp[i] && c <= bp[i + 1]) {
         var v = (ia[i + 1] - ia[i]) / (bp[i + 1] - bp[i]) * (c - bp[i]) + ia[i];
-        return Math.ceil(v);
+        return ceilIAQI(v);
       }
     }
     return ia[last];
   }
 
-  /* 式(2) + 4.3.1。AQI ≤ 50 时无首要污染物。 */
+  /* 式(2) + 4.3.1。AQI ≤ 50 时无首要污染物。
+     valid 表示「至少有污染物的分指数算得出来」。全为 null 时 aqi=0 会让调用方
+     把它渲染成「0 · 优 · 绿色」—— 这正是这个项目最不该犯的错，所以必须显式告知。 */
   function calcCN(raw) {
-    var out = {}, aqi = 0, primary = [], k, v;
+    var out = {}, aqi = 0, primary = [], valid = 0, k, v;
     for (k in HJ) {
       if (!Object.prototype.hasOwnProperty.call(HJ, k)) continue;
       v = iaqi(raw[k], HJ[k]);
       out[k] = v;
       if (v == null) continue;
+      valid++;
       if (v > aqi) { aqi = v; primary = [k]; }
       else if (v === aqi && aqi > 50) primary.push(k);
     }
     if (aqi <= 50) primary = [];
-    return { aqi: aqi, iaqi: out, primary: primary };
+    return { aqi: aqi, iaqi: out, primary: primary, valid: valid };
   }
 
   /* Open-Meteo 的 current 字段 → 引擎输入。
@@ -174,10 +189,13 @@
     return null;
   }
 
-  /* 返回 { pm25, idx, station, time } 或 null。 */
+  /* 返回 { pm25, idx, station, time } 或 null。
+     WAQI 在无数据时给 -1（不是省略字段），必须挡掉，否则逆推会得到负浓度。 */
   function stationRaw(waqi) {
     if (!waqi || !waqi.iaqi || !waqi.iaqi.pm25) return null;
-    var pm25 = epaInv(waqi.iaqi.pm25.v, EPA_PM25);
+    var v = waqi.iaqi.pm25.v;
+    if (v == null || isNaN(v) || v < 0) return null;
+    var pm25 = epaInv(v, EPA_PM25);
     if (pm25 == null) return null;
     return {
       pm25: pm25,
@@ -190,7 +208,8 @@
   var api = {
     HJ: HJ, LEVELS: LEVELS, EU_LEVELS: EU_LEVELS, POL_ORDER: POL_ORDER, HEALTH_TEXT: HEALTH_TEXT,
     ACTION_LEVELS: ACTION_LEVELS,
-    levelOf: levelOf, euLevelOf: euLevelOf, clamp: clamp, iaqi: iaqi, calcCN: calcCN, toRaw: toRaw,
+    levelOf: levelOf, euLevelOf: euLevelOf, clamp: clamp, iaqi: iaqi, ceilIAQI: ceilIAQI,
+    calcCN: calcCN, toRaw: toRaw,
     segPos: segPos, scalePos: scalePos, euScalePos: euScalePos,
     epaInv: epaInv, stationRaw: stationRaw
   };

@@ -54,7 +54,7 @@ Open-Meteo 这类免 key 接口在中国区返回的是 CAMS 全球模式值，�
 | 项 | 值 |
 | --- | --- |
 | 维护状态 | 活跃 |
-| 最后验证 | 2026-12-12，`tools/build.ps1 -Browser` 全绿（40 静态 + 65 引擎 + 42 浏览器断言） |
+| 最后验证 | 2026-12-12 二轮审计后，43 静态 + 92 引擎 + 64 浏览器 + 14 线上全部通过 |
 | 已知限制 | 见下 |
 
 ### 已知限制
@@ -177,8 +177,8 @@ airlens/
 │   ├── build.ps1         验证入口（可带 -Browser / -Shots / -Deploy）
 │   ├── serve.ps1         本地预览
 │   ├── check.mjs         静态约束检查
-│   ├── test-engine.mjs   引擎单元测试（65 项）
-│   ├── verify-browser.mjs 真实浏览器验证（42 项）
+│   ├── test-engine.mjs   引擎单元测试（92 项）
+│   ├── verify-browser.mjs 真实浏览器验证（64 项）
 │   ├── verify-live.mjs   线上站点验证（14 项，含 CSP）
 │   └── deploy.py         Cloudflare Pages 部署（staging + wrangler）
 ├── AGENTS.md
